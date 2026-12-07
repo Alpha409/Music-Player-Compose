@@ -42,14 +42,23 @@ import com.example.musicplayercompose.BuildConfig
 import com.example.musicplayercompose.domain.model.SortOrder
 import com.example.musicplayercompose.domain.model.ThemeMode
 import com.example.musicplayercompose.feature.main.MainViewModel
+import com.example.musicplayercompose.core.navigation.Screen
+import com.example.musicplayercompose.smart.spotify.SpotifyAuthState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 
 @Composable
 fun SettingsScreen(
     mainViewModel: MainViewModel,
     contentPadding: PaddingValues,
+    navigate: (String) -> Unit = {},
+    onBack: (() -> Unit)? = null,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val s by viewModel.settings.collectAsStateWithLifecycle()
+    val spotify by viewModel.spotifyState.collectAsStateWithLifecycle()
     val syncing by mainViewModel.isSyncing.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var dialog by remember { mutableStateOf<Dialog?>(null) }
@@ -65,7 +74,17 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState())
             .padding(bottom = contentPadding.calculateBottomPadding() + 16.dp)
     ) {
-        Text("Settings", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) {
+                IconButton(onClick = onBack, modifier = Modifier.padding(start = 4.dp)) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                }
+            }
+            Text(
+                "Settings", style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.padding(start = if (onBack != null) 0.dp else 16.dp, top = 16.dp, bottom = 16.dp, end = 16.dp)
+            )
+        }
 
         Section("Appearance")
         ValueRow("Theme", s.themeMode.label) { dialog = Dialog.Theme }
@@ -93,9 +112,26 @@ fun SettingsScreen(
             if (!syncing) mainViewModel.rescan()
         }
 
+        Section("Smart Music")
+        ValueRow(
+            "Spotify playlists",
+            when (spotify) {
+                is SpotifyAuthState.SignedIn -> "Connected" + ((spotify as SpotifyAuthState.SignedIn).displayName?.let { " as $it" } ?: "")
+                SpotifyAuthState.NotConfigured -> "Not available in this build"
+                else -> "Import playlists to personalise recommendations"
+            }
+        ) { navigate(Screen.SmartImport.route) }
+        ValueRow("Music taste", "See and correct what the app has learned about you") { navigate(Screen.TasteProfile.route) }
+        ValueRow("Downloads & storage", "Storage limit, smart downloads, quality, network and cleanup") { navigate(Screen.SmartSettings.route) }
+
         Section("About")
         ValueRow("Version", BuildConfig.VERSION_NAME) {}
-        ValueRow("Privacy", "Your music and listening data stay on this device. No account, no tracking.") {}
+        ValueRow(
+            "Privacy",
+            "Your library and listening history stay on this device. Smart Music sends search terms and artist names " +
+                "to Deezer, iTunes, MusicBrainz, Jamendo and the Internet Archive, and reads playlists from Spotify only " +
+                "if you connect it. Spotify sign-in tokens are stored encrypted."
+        ) {}
     }
 
     when (dialog) {

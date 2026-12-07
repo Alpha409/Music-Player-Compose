@@ -14,12 +14,12 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -45,20 +45,24 @@ import com.example.musicplayercompose.core.navigation.Screen
 import com.example.musicplayercompose.feature.player.FullPlayerSheet
 import com.example.musicplayercompose.feature.player.MiniPlayer
 import com.example.musicplayercompose.feature.player.QueueSheet
+import com.example.musicplayercompose.smart.SmartEvent
 
 private data class TopLevelTab(
     val screen: Screen,
     val label: String,
     val icon: ImageVector,
-    val selectedIcon: ImageVector
+    val selectedIcon: ImageVector,
+    /** Route to navigate to; differs from [Screen.route] when the route declares optional arguments. */
+    val navRoute: String = screen.route
 )
 
+// Settings moved to a gear on Home/Smart to keep the bar at five destinations with Smart Music added.
 private val tabs = listOf(
     TopLevelTab(Screen.Home, "Home", Icons.Outlined.Home, Icons.Rounded.Home),
     TopLevelTab(Screen.Library, "Library", Icons.Outlined.LibraryMusic, Icons.Rounded.LibraryMusic),
     TopLevelTab(Screen.Search, "Search", Icons.Outlined.Search, Icons.Rounded.Search),
-    TopLevelTab(Screen.Playlists, "Playlists", Icons.Outlined.QueueMusic, Icons.Rounded.QueueMusic),
-    TopLevelTab(Screen.Settings, "Settings", Icons.Outlined.Settings, Icons.Rounded.Settings)
+    TopLevelTab(Screen.Smart, "Smart", Icons.Outlined.AutoAwesome, Icons.Rounded.AutoAwesome, Screen.Smart.NAV_ROUTE),
+    TopLevelTab(Screen.Playlists, "Playlists", Icons.Outlined.QueueMusic, Icons.Rounded.QueueMusic)
 )
 
 @Composable
@@ -77,6 +81,20 @@ fun MainScreen(viewModel: MainViewModel) {
         viewModel.messages.collect { message ->
             snackbar.currentSnackbarData?.dismiss()
             snackbar.showSnackbar(message)
+        }
+    }
+
+    // Shared Spotify links, sign-in callbacks and notification taps (see SmartMusicLifecycle).
+    LaunchedEffect(Unit) {
+        viewModel.smartEvents.collect { event ->
+            val go: (String) -> Unit = { route -> navController.navigate(route) { launchSingleTop = true } }
+            when (event) {
+                is SmartEvent.OpenPlaylist -> go(Screen.SmartPlaylist.create(event.playlistId))
+                is SmartEvent.OpenImport -> go(Screen.SmartImport.route)
+                is SmartEvent.SearchOnline -> go(Screen.Smart.create(Screen.Smart.TAB_EXPLORE, event.query))
+                SmartEvent.OpenDownloads -> go(Screen.Smart.create(Screen.Smart.TAB_DOWNLOADS))
+                is SmartEvent.Message -> viewModel.showMessage(event.text)
+            }
         }
     }
 
@@ -100,7 +118,7 @@ fun MainScreen(viewModel: MainViewModel) {
                                 NavigationBarItem(
                                     selected = selected,
                                     onClick = {
-                                        navController.navigate(tab.screen.route) {
+                                        navController.navigate(tab.navRoute) {
                                             popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                                             launchSingleTop = true
                                             restoreState = true
