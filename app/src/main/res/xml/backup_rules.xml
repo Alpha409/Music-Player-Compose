@@ -1,13 +1,7 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
--->
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup rules for Android 11 and lower. See https://developer.android.com/guide/topics/data/autobackup -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <!-- Spotify tokens are encrypted with a Keystore key that never leaves the device, so a restored copy
+         could not be decrypted; keep them out of backups entirely. -->
+    <exclude domain="file" path="datastore/spotify_auth.preferences_pb" />
 </full-backup-content>

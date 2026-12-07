@@ -1,5 +1,6 @@
 package com.example.musicplayercompose
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -11,16 +12,22 @@ import com.example.musicplayercompose.core.designsystem.MusicPlayerTheme
 import com.example.musicplayercompose.feature.main.MainScreen
 import com.example.musicplayercompose.feature.main.MainViewModel
 import com.example.musicplayercompose.feature.main.PermissionGate
+import com.example.musicplayercompose.smart.SmartMusicLifecycle
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
 
+    @Inject lateinit var smartMusic: SmartMusicLifecycle
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Shared Spotify links, the Spotify sign-in callback and download-notification taps.
+        if (savedInstanceState == null) smartMusic.handleIntent(intent)
         setContent {
             val settings by viewModel.settings.collectAsState()
             MusicPlayerTheme(
@@ -32,5 +39,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        smartMusic.handleIntent(intent)
     }
 }

@@ -13,6 +13,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.TravelExplore
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -83,8 +85,22 @@ fun SearchScreen(
                 Icons.Rounded.Search, "Find your music",
                 "Search across every song, album, artist and genre on your device."
             )
-            results.isEmpty -> EmptyState(Icons.Rounded.SearchOff, "No results", "Nothing matched “${query.trim()}”. Try a different spelling.")
+            results.isEmpty -> EmptyState(
+                Icons.Rounded.SearchOff, "Not in your library",
+                "Nothing on this device matched “${query.trim()}”. Look for it online instead.",
+                actionLabel = "Search online",
+                onAction = { navigate(Screen.Smart.create(Screen.Smart.TAB_EXPLORE, query.trim())) }
+            )
             else -> LazyColumn(contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp)) {
+                item(key = "online") {
+                    // Smart Music: hand the same query to online search across music providers.
+                    androidx.compose.material3.ListItem(
+                        headlineContent = { Text("Search online for “${query.trim()}”") },
+                        supportingContent = { Text("Find new music and free, licensed downloads") },
+                        leadingContent = { Icon(Icons.Rounded.TravelExplore, contentDescription = null) },
+                        modifier = Modifier.clickable { navigate(Screen.Smart.create(Screen.Smart.TAB_EXPLORE, query.trim())) }
+                    )
+                }
                 if (results.artists.isNotEmpty()) {
                     item(key = "h-artists") { SectionHeader("Artists") }
                     items(results.artists, key = { "artist-${it.name}" }) { artist ->
