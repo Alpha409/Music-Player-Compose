@@ -24,4 +24,33 @@ sealed class Screen(val route: String) {
     data object PlaylistDetail : Screen("playlist/{id}") {
         fun create(id: Long) = "playlist/$id"
     }
+
+    // region Smart Music
+
+    /** Hub with Discover / Explore / Downloads / Storage tabs. Optional args pick a tab and an Explore query. */
+    data object Smart : Screen("smart?tab={tab}&q={q}") {
+        const val NAV_ROUTE = "smart"
+        const val TAB_DISCOVER = "discover"
+        const val TAB_EXPLORE = "explore"
+        const val TAB_DOWNLOADS = "downloads"
+        const val TAB_STORAGE = "storage"
+
+        fun create(tab: String? = null, query: String? = null): String = buildString {
+            append(NAV_ROUTE)
+            val params = listOfNotNull(tab?.let { "tab=$it" }, query?.let { "q=${encodeRouteArg(it)}" })
+            if (params.isNotEmpty()) append("?").append(params.joinToString("&"))
+        }
+    }
+
+    data object SmartImport : Screen("smart/import")
+
+    data object SmartPlaylist : Screen("smart/playlist/{id}") {
+        fun create(spotifyId: String) = "smart/playlist/${encodeRouteArg(spotifyId)}"
+    }
+
+    data object TasteProfile : Screen("smart/taste")
+
+    data object SmartSettings : Screen("smart/settings")
+
+    // endregion
 }

@@ -12,6 +12,9 @@ import com.example.musicplayercompose.domain.usecase.SyncLibraryUseCase
 import com.example.musicplayercompose.domain.usecase.ToggleFavoriteUseCase
 import com.example.musicplayercompose.playback.PlaybackEvents
 import com.example.musicplayercompose.playback.PlaybackManager
+import com.example.musicplayercompose.smart.SmartEvent
+import com.example.musicplayercompose.smart.SmartMusicLifecycle
+import kotlinx.coroutines.flow.Flow
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -45,8 +48,12 @@ class MainViewModel @Inject constructor(
     private val playback: PlaybackManager,
     private val syncLibrary: SyncLibraryUseCase,
     private val toggleFavoriteUseCase: ToggleFavoriteUseCase,
-    private val playbackEvents: PlaybackEvents
+    private val playbackEvents: PlaybackEvents,
+    smartMusic: SmartMusicLifecycle
 ) : ViewModel() {
+
+    /** Navigation/messages triggered from outside the UI: shares, deep links, the Spotify callback. */
+    val smartEvents: Flow<SmartEvent> = smartMusic.events
 
     val settings: StateFlow<AppSettings?> = settingsRepo.settings
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -138,6 +145,15 @@ class MainViewModel @Inject constructor(
     fun seekBy(ms: Long) = playback.seekBy(ms)
     fun toggleShuffle() = playback.toggleShuffle()
     fun cycleRepeat() = playback.cycleRepeat()
+
+    /** Plays a library song by id; used for Smart Music downloads, which enter the library via MediaStore. */
+    fun playSongById(id: Long?) {
+        viewModelScope.launch {
+            val song = id?.let { music.getSongsByIds(listOf(it)).firstOrNull() }
+            if (song == null) _messages.emit("This download is still being added to your library. Try again in a moment.")
+            else playback.playSongs(listOf(song), 0)
+        }
+    }
 
     fun playNext(song: Song) {
         playback.playNext(song)
