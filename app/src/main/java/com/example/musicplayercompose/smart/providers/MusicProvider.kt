@@ -20,6 +20,9 @@ interface MusicProvider {
     /** True only for catalogues whose licence permits downloading (e.g. Creative Commons, public domain). */
     val supportsDownloads: Boolean
 
+    /** Consulted after the primary providers miss during automatic track matching. */
+    val isFallbackDownloadSource: Boolean get() = false
+
     /** False when the provider needs configuration (such as an API client id) that is missing. */
     val isEnabled: Boolean get() = true
 

@@ -110,7 +110,7 @@ fun TasteProfileScreen(
         LazyColumn(contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 24.dp)) {
             item(key = "intro") {
                 Text(
-                    if (p.isEmpty) "Nothing learned yet. Import a Spotify playlist or listen to music in your library, or add artists and genres you like below."
+                    if (p.isEmpty) "Nothing learned yet. Import a playlist or listen to music in your library, or add artists and genres you like below."
                     else "Learned from ${p.trackCount} playlist songs plus what you play and favourite here. Changes update your recommendations shortly.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

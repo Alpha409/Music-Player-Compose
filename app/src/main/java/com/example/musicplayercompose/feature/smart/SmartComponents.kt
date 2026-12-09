@@ -112,7 +112,12 @@ fun SmallLabel(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun AvailabilityBadge(availability: Availability, modifier: Modifier = Modifier, detail: String? = null) {
+fun AvailabilityBadge(
+    availability: Availability,
+    modifier: Modifier = Modifier,
+    detail: String? = null,
+    label: String = availability.label
+) {
     val (container, content) = when (availability) {
         Availability.DOWNLOADABLE -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
         Availability.PREVIEW_ONLY -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
@@ -121,7 +126,7 @@ fun AvailabilityBadge(availability: Availability, modifier: Modifier = Modifier,
     }
     Surface(color = container, contentColor = content, shape = RoundedCornerShape(8.dp), modifier = modifier) {
         Text(
-            listOfNotNull(availability.label, detail).joinToString(" · "),
+            listOfNotNull(label, detail).joinToString(" · "),
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

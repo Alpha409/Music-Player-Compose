@@ -171,7 +171,8 @@ data class DownloadSource(
     val expectedBytes: Long? = null,
     /** Hex SHA-1 published by the provider, verified after download when present. */
     val sha1: String? = null,
-    val licenseUrl: String? = null
+    val licenseUrl: String? = null,
+    val preferRangeRequests: Boolean = false
 )
 
 enum class SearchField(val label: String) { ANY("All"), TITLE("Songs"), ARTIST("Artists"), ALBUM("Albums") }

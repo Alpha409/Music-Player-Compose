@@ -1,7 +1,5 @@
 package com.example.musicplayercompose.feature.smart.playlists
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,22 +19,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,8 +44,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,11 +64,14 @@ import com.example.musicplayercompose.feature.smart.OverflowMenu
 import com.example.musicplayercompose.feature.smart.SmallLabel
 import com.example.musicplayercompose.feature.smart.SmartTopBar
 import com.example.musicplayercompose.feature.smart.TrackRow
+import com.example.musicplayercompose.feature.smart.youtubeSearchAction
 import com.example.musicplayercompose.smart.core.Availability
+import com.example.musicplayercompose.smart.core.DownloadStatus
 import com.example.musicplayercompose.smart.data.ImportedPlaylistEntity
 import com.example.musicplayercompose.smart.data.splitList
+import com.example.musicplayercompose.smart.importing.PlaylistImportRepository
+import com.example.musicplayercompose.smart.importing.PlaylistLink
 import com.example.musicplayercompose.smart.spotify.SpotifyAuthState
-import com.example.musicplayercompose.smart.spotify.SpotifyRepository
 
 @Composable
 fun PlaylistImportScreen(
@@ -84,45 +82,44 @@ fun PlaylistImportScreen(
     viewModel: PlaylistImportViewModel = hiltViewModel()
 ) {
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
-    val auth by viewModel.authState.collectAsStateWithLifecycle()
+    val playlistStatuses by viewModel.playlistStatuses.collectAsStateWithLifecycle()
     val url by viewModel.url.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val focus = LocalFocusManager.current
+    val uriHandler = LocalUriHandler.current
+    val spotifyConnection by viewModel.spotifyConnection.collectAsStateWithLifecycle()
     var confirmRemove by remember { mutableStateOf<ImportedPlaylistEntity?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
             when (event) {
                 is PlaylistEvent.Message -> mainViewModel.showMessage(event.text)
-                is PlaylistEvent.OpenPlaylist -> navigate(Screen.SmartPlaylist.create(event.id))
-                is PlaylistEvent.OpenBrowser -> try {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, event.uri))
-                } catch (e: ActivityNotFoundException) {
-                    mainViewModel.showMessage("No browser available for Spotify sign-in")
+                is PlaylistEvent.OpenSpotify -> {
+                    runCatching { uriHandler.openUri(event.url) }
+                        .onFailure { mainViewModel.showMessage("Couldn't open Spotify sign-in") }
                 }
+                is PlaylistEvent.OpenPlaylist -> navigate(Screen.SmartPlaylist.create(event.id, autoDownload = true))
+                is PlaylistEvent.SearchSong -> navigate(Screen.Smart.create(Screen.Smart.TAB_EXPLORE, event.link))
             }
         }
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        SmartTopBar("Spotify playlists", onBack)
+        SmartTopBar("Import playlists", onBack)
         LazyColumn(contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 24.dp)) {
-            item(key = "auth") { SpotifyAccountCard(auth, viewModel::connect, viewModel::disconnect) }
-
             item(key = "input") {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     OutlinedTextField(
                         value = url,
                         onValueChange = viewModel::onUrlChange,
-                        label = { Text("Spotify playlist link") },
-                        placeholder = { Text("https://open.spotify.com/playlist/…") },
+                        label = { Text("Song or playlist link") },
+                        placeholder = { Text("Spotify, YouTube Music or Deezer") },
                         singleLine = true,
                         isError = error != null,
                         supportingText = {
-                            Text(error ?: "In Spotify: Share → Copy link, or share the playlist straight to this app.")
+                            Text(error ?: "Paste a public song or playlist link to import it. Opening a playlist starts download lookup.")
                         },
                         leadingIcon = { Icon(Icons.Rounded.Link, null) },
                         trailingIcon = {
@@ -142,8 +139,11 @@ fun PlaylistImportScreen(
                         if (PlaylistImportViewModel.IMPORT in busy) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.width(8.dp))
-                            Text("Importing…")
-                        } else Text("Import playlist")
+                            Text("Opening…")
+                        } else Text("Open link")
+                    }
+                    if (viewModel.canConnectSpotify && spotifyConnection !is SpotifyAuthState.SignedIn) {
+                        TextButton(onClick = viewModel::connectSpotify) { Text("Connect Spotify for full playlists") }
                     }
                 }
             }
@@ -155,7 +155,7 @@ fun PlaylistImportScreen(
                     InfoCard(
                         title = "No playlists yet",
                         message = "Imported playlists teach the app your taste: artists, genres, languages and eras. " +
-                            "Spotify only provides song information — music is downloaded from separate free, licensed sources."
+                            "Playlists only provide song information — music is downloaded from separate free, licensed sources."
                     )
                 }
                 else -> {
@@ -163,7 +163,8 @@ fun PlaylistImportScreen(
                     items(list, key = { it.spotifyId }) { p ->
                         PlaylistRow(
                             playlist = p,
-                            refreshing = p.spotifyId in busy || p.syncState == SpotifyRepository.STATE_IMPORTING,
+                            downloadStatus = playlistStatuses[p.spotifyId],
+                            refreshing = p.spotifyId in busy || p.syncState == PlaylistImportRepository.STATE_IMPORTING,
                             onOpen = { navigate(Screen.SmartPlaylist.create(p.spotifyId)) },
                             onRefresh = { viewModel.refresh(p.spotifyId) },
                             onRemove = { confirmRemove = p }
@@ -186,49 +187,20 @@ fun PlaylistImportScreen(
 }
 
 @Composable
-private fun SpotifyAccountCard(state: SpotifyAuthState, onConnect: () -> Unit, onDisconnect: () -> Unit) {
-    when (state) {
-        SpotifyAuthState.NotConfigured -> InfoCard(
-            title = "Spotify isn't set up in this build",
-            message = "Reading playlists needs a Spotify app client id. Developers: add spotify.clientId to local.properties and " +
-                "register musicplayercompose://spotify-auth as a redirect URI in the Spotify developer dashboard."
-        )
-        SpotifyAuthState.SignedOut, SpotifyAuthState.Authorizing -> InfoCard(
-            title = "Connect Spotify",
-            message = "Sign in once so the app can read the playlists you share. It only asks for read access to playlists.",
-            action = {
-                FilledTonalButton(onClick = onConnect) {
-                    if (state == SpotifyAuthState.Authorizing) Text("Waiting for Spotify…") else Text("Connect Spotify")
-                }
-            }
-        )
-        is SpotifyAuthState.Failed -> InfoCard(
-            title = "Spotify sign-in failed",
-            message = state.message,
-            action = { FilledTonalButton(onClick = onConnect) { Text("Try again") } }
-        )
-        is SpotifyAuthState.SignedIn -> InfoCard(
-            title = "Spotify connected",
-            message = state.displayName?.let { "Signed in as $it." } ?: "Signed in.",
-            icon = Icons.Rounded.CheckCircle,
-            action = {
-                OutlinedButton(onClick = onDisconnect) {
-                    Icon(Icons.Rounded.LinkOff, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Disconnect")
-                }
-            }
-        )
-    }
-}
-
-@Composable
-private fun PlaylistRow(playlist: ImportedPlaylistEntity, refreshing: Boolean, onOpen: () -> Unit, onRefresh: () -> Unit, onRemove: () -> Unit) {
+private fun PlaylistRow(
+    playlist: ImportedPlaylistEntity,
+    downloadStatus: String?,
+    refreshing: Boolean,
+    onOpen: () -> Unit,
+    onRefresh: () -> Unit,
+    onRemove: () -> Unit
+) {
     val status = when (playlist.syncState) {
-        SpotifyRepository.STATE_IMPORTING -> "Importing…"
-        SpotifyRepository.STATE_NEEDS_SIGN_IN -> "Connect Spotify to finish importing"
-        SpotifyRepository.STATE_FAILED -> playlist.error ?: "Import failed"
+        PlaylistImportRepository.STATE_IMPORTING -> "Importing…"
+        PlaylistImportRepository.STATE_NEEDS_SIGN_IN -> "Tap refresh to import"
+        PlaylistImportRepository.STATE_FAILED -> playlist.error ?: "Import failed"
         else -> buildString {
+            append(PlaylistLink.fromStorageId(playlist.spotifyId).source.label).append(" · ")
             append("${playlist.trackCount} songs")
             playlist.ownerName?.let { append(" · by $it") }
             if (playlist.refreshedAt > 0) append(" · updated ").append(DateUtils.getRelativeTimeSpanString(playlist.refreshedAt, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS))
@@ -239,6 +211,9 @@ private fun PlaylistRow(playlist: ImportedPlaylistEntity, refreshing: Boolean, o
         subtitle = status,
         detail = null,
         artworkUrl = playlist.imageUrl,
+        badge = downloadStatus?.let { label ->
+            { Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        },
         onClick = onOpen,
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -260,6 +235,11 @@ fun ImportedPlaylistScreen(
 ) {
     val ui by viewModel.state.collectAsStateWithLifecycle()
     val checking by viewModel.checking.collectAsStateWithLifecycle()
+    val downloadedSongs by viewModel.downloadedSongs.collectAsStateWithLifecycle()
+    val transfers by viewModel.transferStatuses.collectAsStateWithLifecycle()
+    val playbackQueue = remember(downloadedSongs) { downloadedSongs.values.toList() }
+    val downloadSummary by viewModel.downloadSummary.collectAsStateWithLifecycle()
+    LaunchedEffect(ui.loaded, ui.tracks.size) { viewModel.startAutomaticDownload() }
     LaunchedEffect(Unit) { viewModel.messages.collect(mainViewModel::showMessage) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -281,32 +261,65 @@ fun ImportedPlaylistScreen(
                         Text(playlist.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         playlist.description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                         Text(
-                            "${ui.tracks.size} songs · ${ui.inLibrary.size} in your library · ${ui.downloadable.size} free to download",
+                            "${ui.tracks.size} songs",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
-            item(key = "actions") {
-                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = viewModel::checkAvailability, enabled = !checking && ui.unchecked > 0) {
-                        if (checking) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Checking…")
-                        } else Text(if (ui.unchecked > 0) "Find free downloads (${ui.unchecked})" else "All checked")
-                    }
-                    Button(onClick = viewModel::downloadAllAvailable, enabled = ui.downloadable.isNotEmpty()) {
-                        Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Download ${ui.downloadable.size}")
-                    }
+            val progress = playlistProgressLabel(
+                downloadedSongs.size,
+                ui.tracks.distinctBy { it.matchKey }.mapNotNull { transfers[it.matchKey] },
+                checking
+            )
+            if (progress != null) {
+                item(key = "progress") {
+                    Text(
+                        progress,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
                 }
             }
-            item(key = "legal") {
+            item(key = "actions") {
+                if (playbackQueue.isNotEmpty()) {
+                    Button(
+                        onClick = { mainViewModel.playSongs(playbackQueue, shuffle = false) },
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Play downloaded")
+                    }
+                }
+                Button(
+                    onClick = { viewModel.downloadAllAvailable(fromYouTube = viewModel.canDownloadFromYouTube) },
+                    enabled = !checking && ui.tracks.any { it.position !in downloadedSongs && it.matchKey !in ui.inLibrary },
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                ) {
+                    if (checking) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (checking) "Finding downloads…" else "Download all")
+                }
+            }
+            downloadSummary?.let { summary ->
+                item(key = "downloadSummary") {
+                    Text(
+                        summary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                }
+            }
+            item(key = "downloadSources") {
                 Text(
-                    "Spotify provides song details only. Downloads come from Jamendo and the Internet Archive when an artist has published the song under a free licence; most commercial songs are preview-only.",
+                    if (viewModel.canDownloadFromYouTube) "YouTube downloads run directly on your phone."
+                    else "Downloads are matched against free tracks from Jamendo and the Internet Archive, then Wikimedia Commons if those sources have no match. Turn on automatic downloads in Smart › Storage to apply your storage limits and playlist priorities.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(16.dp)
@@ -314,23 +327,53 @@ fun ImportedPlaylistScreen(
             }
             items(ui.tracks, key = { "${it.position}" }) { t ->
                 val availability = runCatching { Availability.valueOf(t.availability) }.getOrDefault(Availability.UNKNOWN)
-                val owned = t.matchKey in ui.inLibrary
+                val downloaded = downloadedSongs[t.position]
+                val transfer = transfers[t.matchKey]
+                val owned = downloaded != null || t.matchKey in ui.inLibrary
                 val artist = splitList(t.artists).joinToString(", ")
+                val youtubeSearch = youtubeSearchAction(t.title, artist) {
+                    mainViewModel.showMessage("Couldn’t open YouTube")
+                }
                 TrackRow(
                     title = t.title,
                     subtitle = listOfNotNull(artist, t.album).joinToString(" · "),
                     detail = listOfNotNull(formatDuration(t.durationMs), t.language, t.releaseYear?.toString()).joinToString(" · "),
                     artworkUrl = t.artworkUrl,
-                    badge = { if (owned) InLibraryBadge() else AvailabilityBadge(availability) },
+                    badge = {
+                        when {
+                            downloaded != null -> AvailabilityBadge(Availability.DOWNLOADABLE, label = "Downloaded")
+                            transfer != null -> AvailabilityBadge(
+                                if (transfer == DownloadStatus.FAILED) Availability.UNAVAILABLE else Availability.UNKNOWN,
+                                label = transfer.label
+                            )
+                            owned -> InLibraryBadge()
+                            checking -> AvailabilityBadge(Availability.UNKNOWN, label = "Awaiting match")
+                            availability == Availability.UNAVAILABLE -> AvailabilityBadge(availability, label = "No match found")
+                            else -> AvailabilityBadge(availability)
+                        }
+                    },
+                    onClick = downloaded?.let { song ->
+                        { mainViewModel.playSongs(playbackQueue, startIndex = playbackQueue.indexOf(song), shuffle = false) }
+                    },
                     trailing = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (!owned && availability != Availability.UNAVAILABLE) {
+                            if (!owned && transfer?.isActive != true) {
                                 IconButton(onClick = { viewModel.download(t) }) { Icon(Icons.Rounded.Download, "Download ${t.title}") }
                             }
                             OverflowMenu(
-                                listOf(MenuAction("Search online", Icons.Rounded.TravelExplore) {
-                                    navigate(Screen.Smart.create(Screen.Smart.TAB_EXPLORE, "${splitList(t.artists).firstOrNull() ?: ""} - ${t.title}"))
-                                }),
+                                buildList {
+                                    val primaryArtist = splitList(t.artists).firstOrNull()
+                                    add(MenuAction("Search online", Icons.Rounded.TravelExplore) {
+                                        val query = primaryArtist?.let { "$it - ${t.title}" } ?: t.title
+                                        navigate(Screen.Smart.create(Screen.Smart.TAB_EXPLORE, query))
+                                    })
+                                    if (primaryArtist != null) {
+                                        add(MenuAction("Find more by $primaryArtist", Icons.Rounded.TravelExplore) {
+                                            navigate(Screen.Smart.create(Screen.Smart.TAB_EXPLORE, primaryArtist))
+                                        })
+                                    }
+                                    add(youtubeSearch)
+                                },
                                 "More options for ${t.title}"
                             )
                         }

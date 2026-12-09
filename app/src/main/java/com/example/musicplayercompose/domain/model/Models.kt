@@ -71,7 +71,7 @@ enum class ThemeMode(val label: String) { SYSTEM("System default"), LIGHT("Light
 
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val dynamicColor: Boolean = true,
+    val dynamicColor: Boolean = false,
     val resumePlayback: Boolean = true,
     val autoPlayOnResume: Boolean = false,
     val rememberShuffleRepeat: Boolean = true,

@@ -20,9 +20,12 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -36,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -89,7 +93,7 @@ fun MainScreen(viewModel: MainViewModel) {
         viewModel.smartEvents.collect { event ->
             val go: (String) -> Unit = { route -> navController.navigate(route) { launchSingleTop = true } }
             when (event) {
-                is SmartEvent.OpenPlaylist -> go(Screen.SmartPlaylist.create(event.playlistId))
+                is SmartEvent.OpenPlaylist -> go(Screen.SmartPlaylist.create(event.playlistId, autoDownload = true))
                 is SmartEvent.OpenImport -> go(Screen.SmartImport.route)
                 is SmartEvent.SearchOnline -> go(Screen.Smart.create(Screen.Smart.TAB_EXPLORE, event.query))
                 SmartEvent.OpenDownloads -> go(Screen.Smart.create(Screen.Smart.TAB_DOWNLOADS))
@@ -112,7 +116,11 @@ fun MainScreen(viewModel: MainViewModel) {
                         exit = slideOutVertically { it } + fadeOut()
                     ) { MiniPlayer(viewModel) }
                     if (showNavBar) {
-                        NavigationBar {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp
+                        ) {
                             tabs.forEach { tab ->
                                 val selected = destination?.hierarchy?.any { it.route == tab.screen.route } == true
                                 NavigationBarItem(
@@ -125,7 +133,12 @@ fun MainScreen(viewModel: MainViewModel) {
                                         }
                                     },
                                     icon = { Icon(if (selected) tab.selectedIcon else tab.icon, contentDescription = null) },
-                                    label = { Text(tab.label) },
+                                    label = { Text(tab.label, style = MaterialTheme.typography.labelMedium) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                    ),
                                     modifier = Modifier.semantics { contentDescription = "${tab.label} tab" }
                                 )
                             }

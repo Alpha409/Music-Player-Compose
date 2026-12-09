@@ -65,6 +65,7 @@ import com.example.musicplayercompose.feature.library.PlayShuffleRow
 import com.example.musicplayercompose.feature.main.LocalSongActions
 import com.example.musicplayercompose.feature.main.MainViewModel
 import com.example.musicplayercompose.feature.main.NameDialog
+import com.example.musicplayercompose.feature.smart.TrackRow
 import kotlin.math.roundToInt
 
 @Composable
@@ -74,6 +75,9 @@ fun PlaylistsScreen(
     viewModel: PlaylistsViewModel = hiltViewModel()
 ) {
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val downloadedPlaylists by viewModel.downloadedPlaylists.collectAsStateWithLifecycle()
+    val playlistStatuses by viewModel.playlistStatuses.collectAsStateWithLifecycle()
+    val hasPlaylists = playlists.isNotEmpty() || downloadedPlaylists.isNotEmpty()
     var showCreate by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Playlist?>(null) }
     var deleting by remember { mutableStateOf<Playlist?>(null) }
@@ -82,7 +86,7 @@ fun PlaylistsScreen(
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Text("Playlists", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(16.dp))
-            if (playlists.isEmpty()) {
+            if (!hasPlaylists) {
                 EmptyState(
                     Icons.Rounded.QueueMusic, "No playlists yet",
                     "Create a playlist to group songs however you like.",
@@ -90,6 +94,22 @@ fun PlaylistsScreen(
                 )
             } else {
                 LazyColumn(contentPadding = PaddingValues(bottom = bottom + 88.dp)) {
+                    items(downloadedPlaylists, key = { it.id }) { playlist ->
+                        TrackRow(
+                            title = playlist.name,
+                            subtitle = "Downloaded playlist",
+                            detail = null,
+                            artworkUrl = playlist.imageUrl,
+                            badge = {
+                                Text(
+                                    playlistStatuses[playlist.id] ?: pluralSongs(playlist.songCount),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            onClick = { navigate(Screen.SmartPlaylist.create(playlist.id)) }
+                        )
+                    }
                     items(playlists, key = { it.id }) { playlist ->
                         var menu by remember { mutableStateOf(false) }
                         Row(
@@ -120,7 +140,7 @@ fun PlaylistsScreen(
                 }
             }
         }
-        if (playlists.isNotEmpty()) {
+        if (hasPlaylists) {
             FloatingActionButton(
                 onClick = { showCreate = true },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = bottom + 16.dp)

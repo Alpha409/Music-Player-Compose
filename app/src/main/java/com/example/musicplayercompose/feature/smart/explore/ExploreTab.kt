@@ -56,6 +56,7 @@ import com.example.musicplayercompose.feature.smart.MenuAction
 import com.example.musicplayercompose.feature.smart.OverflowMenu
 import com.example.musicplayercompose.feature.smart.PreviewButton
 import com.example.musicplayercompose.feature.smart.TrackRow
+import com.example.musicplayercompose.feature.smart.youtubeSearchAction
 import com.example.musicplayercompose.smart.core.Availability
 import com.example.musicplayercompose.smart.core.SearchField
 import com.example.musicplayercompose.smart.core.UrlValidator
@@ -88,7 +89,7 @@ fun ExploreTab(
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
             singleLine = true,
             shape = MaterialTheme.shapes.extraLarge,
-            placeholder = { Text("Song, artist, album or Spotify song link") },
+            placeholder = { Text("Song, artist, album or song link") },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             trailingIcon = {
                 if (query.isNotEmpty()) {
@@ -118,7 +119,7 @@ fun ExploreTab(
             FilterChip(
                 selected = downloadableOnly,
                 onClick = { viewModel.setDownloadableOnly(!downloadableOnly) },
-                label = { Text("Free downloads only") },
+                label = { Text("Downloads only") },
                 leadingIcon = { Icon(Icons.Rounded.Download, null, Modifier.size(16.dp)) }
             )
         }
@@ -132,7 +133,7 @@ fun ExploreTab(
                 if (results.isEmpty()) {
                     EmptyState(
                         Icons.Rounded.SearchOff, "No results",
-                        s.response.note ?: if (downloadableOnly) "No free, licensed downloads matched. Turn off the filter to see previews." else "Nothing matched. Try different words or “Artist - Title”."
+                        s.response.note ?: if (downloadableOnly) "No downloads matched. Turn off the filter to see previews." else "Nothing matched. Try different words or “Artist - Title”."
                     )
                 } else {
                     LazyColumn(contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp)) {
@@ -146,6 +147,7 @@ fun ExploreTab(
                                 isPreviewing = preview.playingKey == result.track.key,
                                 isBuffering = preview.isBuffering,
                                 onPreview = { viewModel.togglePreview(result) },
+                                onYouTubeLaunchFailed = { mainViewModel.showMessage("Couldn’t open YouTube") },
                                 onDownload = { quality -> viewModel.download(result, quality) }
                             )
                         }
@@ -167,8 +169,8 @@ private fun IdleContent(viewModel: ExploreViewModel, contentPadding: PaddingValu
         item {
             InfoCard(
                 title = "Search music online",
-                message = "Search by song, artist, album or keywords — or type “Artist - Title”, or paste a Spotify song link. " +
-                    "Songs marked “Free download” come from sources that license them for download; everything else can be previewed.",
+                message = "Search by song, artist, album or keywords — or type “Artist - Title”, or paste a Spotify or YouTube Music song link. " +
+                    "Tap Download when a source is available.",
                 icon = Icons.Rounded.TravelExplore
             )
         }
@@ -198,11 +200,13 @@ private fun ResultRow(
     isPreviewing: Boolean,
     isBuffering: Boolean,
     onPreview: () -> Unit,
+    onYouTubeLaunchFailed: () -> Unit,
     onDownload: (com.example.musicplayercompose.smart.core.AudioQuality?) -> Unit
 ) {
     val track = result.track
     val target = result.downloadTarget
     val uriHandler = LocalUriHandler.current
+    val youtubeSearch = youtubeSearchAction(track.title, track.artist, onYouTubeLaunchFailed)
     val detail = listOfNotNull(
         track.durationMs?.let(::formatDuration),
         track.providerName,
@@ -217,6 +221,7 @@ private fun ResultRow(
         badge = {
             when {
                 result.inLibrary -> InLibraryBadge()
+                target?.provider == "youtube_audio" -> AvailabilityBadge(Availability.DOWNLOADABLE, label = "Download via YouTube")
                 target != null && target !== track -> AvailabilityBadge(Availability.DOWNLOADABLE, detail = "via ${target.providerName}")
                 else -> AvailabilityBadge(track.availability)
             }
@@ -230,7 +235,7 @@ private fun ResultRow(
                 val qualities = target?.qualities.orEmpty()
                 val menu = qualities.map { q -> MenuAction("Download in ${q.label} quality", Icons.Rounded.Download, enabled = !result.inLibrary) { onDownload(q) } } +
                     listOfNotNull(track.pageUrl?.takeIf(UrlValidator::isSafeHttps)?.let { url -> MenuAction("Open on ${track.providerName}", Icons.Rounded.OpenInNew) { uriHandler.openUri(url) } })
-                if (menu.isNotEmpty()) OverflowMenu(menu, "More options for ${track.title}")
+                OverflowMenu(menu + youtubeSearch, "More options for ${track.title}")
             }
         }
     )

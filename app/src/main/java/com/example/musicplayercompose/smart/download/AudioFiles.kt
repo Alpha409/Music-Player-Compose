@@ -22,6 +22,7 @@ object AudioFileValidator {
             header.size >= 2 && header[0] == 0xFF.toByte() && (header[1].toInt() and 0xE0) == 0xE0 -> "mp3"
             at(0, "fLaC") -> "flac"
             at(0, "OggS") -> "ogg"
+            header.take(4) == listOf(0x1A.toByte(), 0x45.toByte(), 0xDF.toByte(), 0xA3.toByte()) -> "webm"
             at(4, "ftyp") -> "m4a"
             at(0, "RIFF") && at(8, "WAVE") -> "wav"
             else -> null

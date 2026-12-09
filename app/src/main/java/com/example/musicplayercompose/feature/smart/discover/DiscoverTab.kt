@@ -93,7 +93,7 @@ fun DiscoverTab(
                     }
                     ui.profile.isEmpty -> InfoCard(
                         title = "Let's learn your taste",
-                        message = "Import a Spotify playlist, or play and favourite songs in your library. Recommendations appear here once we know what you like.",
+                        message = "Import a playlist from Spotify, YouTube Music or Deezer (no account needed), or play and favourite songs in your library. Recommendations appear here once we know what you like.",
                         icon = Icons.Rounded.PlaylistAdd,
                         action = { Button(onClick = { navigate(Screen.SmartImport.route) }) { Text("Import a playlist") } }
                     )

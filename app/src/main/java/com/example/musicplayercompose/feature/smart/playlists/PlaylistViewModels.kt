@@ -1,26 +1,22 @@
 package com.example.musicplayercompose.feature.smart.playlists
 
-import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.musicplayercompose.core.utils.decodeRouteArg
+import com.example.musicplayercompose.domain.model.Song
 import com.example.musicplayercompose.feature.smart.discover.DiscoverViewModel
-import com.example.musicplayercompose.smart.core.Availability
 import com.example.musicplayercompose.smart.core.DownloadCategory
 import com.example.musicplayercompose.smart.core.DownloadOrigin
 import com.example.musicplayercompose.smart.data.ImportedPlaylistEntity
 import com.example.musicplayercompose.smart.data.PlaylistTrackEntity
-import com.example.musicplayercompose.smart.data.splitList
-import com.example.musicplayercompose.smart.discovery.AvailabilityChecker
 import com.example.musicplayercompose.smart.download.DownloadRepository
-import com.example.musicplayercompose.smart.download.EnqueueResult
 import com.example.musicplayercompose.smart.library.LocalLibraryIndex
-import com.example.musicplayercompose.smart.spotify.ImportResult
+import com.example.musicplayercompose.smart.importing.ImportResult
+import com.example.musicplayercompose.smart.importing.ParsedLink
+import com.example.musicplayercompose.smart.importing.PlaylistImportRepository
+import com.example.musicplayercompose.smart.providers.ProviderRegistry
 import com.example.musicplayercompose.smart.spotify.SpotifyAuthManager
-import com.example.musicplayercompose.smart.spotify.SpotifyAuthState
-import com.example.musicplayercompose.smart.spotify.SpotifyLinkParser
-import com.example.musicplayercompose.smart.spotify.SpotifyRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +25,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -36,18 +33,22 @@ import javax.inject.Inject
 
 sealed interface PlaylistEvent {
     data class Message(val text: String) : PlaylistEvent
-    data class OpenBrowser(val uri: Uri) : PlaylistEvent
+    data class SearchSong(val link: String) : PlaylistEvent
+    data class OpenSpotify(val url: String) : PlaylistEvent
     data class OpenPlaylist(val id: String) : PlaylistEvent
 }
 
 @HiltViewModel
 class PlaylistImportViewModel @Inject constructor(
-    private val spotify: SpotifyRepository,
-    private val auth: SpotifyAuthManager
+    private val spotify: PlaylistImportRepository,
+    playlistDownloads: PlaylistDownloads,
+    private val spotifyAuth: SpotifyAuthManager
 ) : ViewModel() {
 
     val playlists: StateFlow<List<ImportedPlaylistEntity>?> = spotify.playlists.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-    val authState: StateFlow<SpotifyAuthState> = auth.state
+
+    val playlistStatuses = playlistDownloads.playlistStatuses
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     private val _url = MutableStateFlow("")
     val url: StateFlow<String> = _url.asStateFlow()
@@ -62,6 +63,21 @@ class PlaylistImportViewModel @Inject constructor(
     private val _events = Channel<PlaylistEvent>(Channel.BUFFERED)
     val events: Flow<PlaylistEvent> = _events.receiveAsFlow()
 
+    val spotifyConnection = spotifyAuth.state
+    val canConnectSpotify = spotifyAuth.isConfigured
+
+    fun connectSpotify() {
+        viewModelScope.launch {
+            try {
+                _events.send(PlaylistEvent.OpenSpotify(spotifyAuth.createAuthorizationUri().toString()))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _events.send(PlaylistEvent.Message("Couldn't start Spotify sign-in"))
+            }
+        }
+    }
+
     fun onUrlChange(value: String) {
         _url.value = value
         _error.value = null
@@ -69,37 +85,27 @@ class PlaylistImportViewModel @Inject constructor(
 
     fun importUrl() {
         val text = _url.value.trim()
-        SpotifyLinkParser.validationError(text)?.let { _error.value = it; return }
+        if (IMPORT in _busy.value) return
         viewModelScope.launch {
             _busy.value += IMPORT
             try {
-                when (val r = spotify.importPlaylist(text)) {
-                    is ImportResult.Success -> {
-                        _url.value = ""
-                        _events.send(PlaylistEvent.Message("Imported “${r.name}” · ${r.trackCount} songs"))
-                        _events.send(PlaylistEvent.OpenPlaylist(r.playlistId))
+                when (val link = spotify.resolveLink(text)) {
+                    is ParsedLink.SpotifyTrack, is ParsedLink.YouTubeVideo -> {
+                        _events.send(PlaylistEvent.SearchSong(text))
+                        return@launch
                     }
-                    is ImportResult.NeedsSignIn -> {
-                        _url.value = ""
-                        if (auth.isConfigured) connect() else _events.send(PlaylistEvent.Message("Saved. Spotify sign-in isn't available in this build."))
+                    else -> when (val r = spotify.importPlaylist(text, link)) {
+                        is ImportResult.Success -> {
+                            _url.value = ""
+                            _events.send(PlaylistEvent.Message("Imported “${r.name}” · ${r.trackCount} songs"))
+                            _events.send(PlaylistEvent.OpenPlaylist(r.playlistId))
+                        }
+                        is ImportResult.Failure -> _error.value = r.message
                     }
-                    is ImportResult.Failure -> _error.value = r.message
                 }
             } finally {
                 _busy.value -= IMPORT
             }
-        }
-    }
-
-    fun connect() {
-        if (!auth.isConfigured) return
-        viewModelScope.launch { _events.send(PlaylistEvent.OpenBrowser(auth.createAuthorizationUri())) }
-    }
-
-    fun disconnect() {
-        viewModelScope.launch {
-            auth.signOut()
-            _events.send(PlaylistEvent.Message("Disconnected from Spotify. Imported playlists stay until you remove them."))
         }
     }
 
@@ -109,7 +115,6 @@ class PlaylistImportViewModel @Inject constructor(
             try {
                 when (val r = spotify.refresh(id)) {
                     is ImportResult.Success -> _events.send(PlaylistEvent.Message("“${r.name}” is up to date"))
-                    is ImportResult.NeedsSignIn -> connect()
                     is ImportResult.Failure -> _events.send(PlaylistEvent.Message(r.message))
                 }
             } finally {
@@ -135,21 +140,29 @@ data class PlaylistDetailState(
     val tracks: List<PlaylistTrackEntity> = emptyList(),
     val inLibrary: Set<String> = emptySet(),
     val loaded: Boolean = false
-) {
-    val downloadable: List<PlaylistTrackEntity> get() = tracks.filter { it.availability == Availability.DOWNLOADABLE.name && it.matchKey !in inLibrary }
-    val unchecked: Int get() = tracks.count { it.availability == Availability.UNKNOWN.name && it.matchKey !in inLibrary }
-}
+)
 
 @HiltViewModel
 class ImportedPlaylistViewModel @Inject constructor(
     savedState: SavedStateHandle,
-    private val spotify: SpotifyRepository,
-    private val availability: AvailabilityChecker,
+    private val spotify: PlaylistImportRepository,
+    private val playlistDownloads: PlaylistDownloads,
     private val downloads: DownloadRepository,
-    private val library: LocalLibraryIndex
+    private val library: LocalLibraryIndex,
+    private val providers: ProviderRegistry
 ) : ViewModel() {
 
     private val id: String = decodeRouteArg(checkNotNull(savedState.get<String>("id")))
+
+    val canDownloadFromYouTube: Boolean get() = providers.canDownloadFromYouTube
+    private val autoDownload = savedState.get<Boolean>("autoDownload") == true
+    private var autoStarted = false
+
+    fun startAutomaticDownload() {
+        if (!autoDownload || autoStarted || !canDownloadFromYouTube || state.value.tracks.isEmpty()) return
+        autoStarted = true
+        downloadAllAvailable(fromYouTube = true)
+    }
 
     private val inLibrary = MutableStateFlow<Set<String>>(emptySet())
 
@@ -157,8 +170,24 @@ class ImportedPlaylistViewModel @Inject constructor(
         PlaylistDetailState(p, t, lib, loaded = true)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlaylistDetailState())
 
-    private val _checking = MutableStateFlow(false)
-    val checking: StateFlow<Boolean> = _checking.asStateFlow()
+    val downloadedSongs = spotify.downloadedTracks(id).map { tracks ->
+        tracks.associate { (download, position, durationMs) ->
+            position to Song(
+                id = download.mediaStoreId ?: -download.id, title = download.title,
+                artist = download.artist, album = download.album, albumId = 0, albumArtist = null,
+                genre = null, durationMs = durationMs ?: 0, uri = download.fileUri,
+                artworkUri = download.artworkUrl, trackNumber = position + 1, discNumber = null,
+                year = null, dateAdded = download.downloadedAt, dateModified = download.downloadedAt,
+                size = download.sizeBytes, folder = "Smart Downloads"
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    val transferStatuses = playlistDownloads.transferStatuses
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    val downloadSummary = playlistDownloads.summary(id)
+    val checking = playlistDownloads.checking(id)
 
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages: Flow<String> = _messages.receiveAsFlow()
@@ -172,60 +201,27 @@ class ImportedPlaylistViewModel @Inject constructor(
         }
     }
 
-    /** Looks up authorised downloads for songs not checked yet (in batches, to stay gentle on providers). */
-    fun checkAvailability() {
-        if (_checking.value) return
-        viewModelScope.launch {
-            _checking.value = true
-            try {
-                val targets = state.value.tracks.filter { it.availability == Availability.UNKNOWN.name && it.matchKey !in inLibrary.value }
-                    .distinctBy { it.matchKey }.take(CHECK_BATCH)
-                var found = 0
-                for (t in targets) {
-                    if (availability.check(t.title, splitList(t.artists).firstOrNull(), t.durationMs) != null) found++
-                }
-                _messages.send(
-                    if (targets.isEmpty()) "Every song has been checked"
-                    else "Checked ${targets.size} songs · $found available as free, licensed downloads"
-                )
-            } catch (e: Exception) {
-                _messages.send("Couldn't check downloads. Check your connection.")
-            } finally {
-                _checking.value = false
-            }
-        }
-    }
-
     fun download(track: PlaylistTrackEntity) {
         viewModelScope.launch {
-            val artist = splitList(track.artists).firstOrNull() ?: track.artists
-            val result = availability.cached(track.availProvider, track.availTrackId, track.title, artist, track.album, track.artworkUrl, track.durationMs)
-                ?: availability.check(track.title, artist, track.durationMs)
-            if (result == null) {
-                _messages.send("No free, licensed download found for “${track.title}”")
+            val result = try {
+                playlistDownloads.findDownload(id, track, fromYouTube = canDownloadFromYouTube)
+            } catch (_: java.io.IOException) {
+                _messages.send("Download lookup failed. Check your connection and try again.")
+                return@launch
+            } catch (_: retrofit2.HttpException) {
+                _messages.send("The download source is temporarily unavailable.")
                 return@launch
             }
-            val r = downloads.enqueue(result.copy(artworkUrl = result.artworkUrl ?: track.artworkUrl), DownloadCategory.MANUAL, DownloadOrigin.MANUAL, 1.0, sourcePlaylistId = id)
-            _messages.send(DiscoverViewModel.describe(r, track.title))
-        }
-    }
-
-    /** User-initiated, so these count as manual (protected) downloads. */
-    fun downloadAllAvailable() {
-        viewModelScope.launch {
-            var queued = 0
-            for (t in state.value.downloadable) {
-                val artist = splitList(t.artists).firstOrNull() ?: t.artists
-                val track = availability.cached(t.availProvider, t.availTrackId, t.title, artist, t.album, t.artworkUrl, t.durationMs) ?: continue
-                val r = downloads.enqueue(track.copy(artworkUrl = track.artworkUrl ?: t.artworkUrl), DownloadCategory.MANUAL, DownloadOrigin.MANUAL, 1.0, sourcePlaylistId = id)
-                if (r is EnqueueResult.Queued) queued++
-                if (r is EnqueueResult.NoSpace) { _messages.send(r.reason); break }
+            if (result == null) {
+                _messages.send("No downloadable copy found for “${track.title}”")
+                return@launch
             }
-            _messages.send(if (queued == 0) "Nothing new to download" else "Downloading $queued songs")
+            val queued = downloads.enqueue(result, DownloadCategory.MANUAL, DownloadOrigin.MANUAL, 1.0, sourcePlaylistId = id)
+            _messages.send(DiscoverViewModel.describe(queued, track.title))
         }
     }
 
-    private companion object {
-        const val CHECK_BATCH = 40
+    fun downloadAllAvailable(fromYouTube: Boolean = false) {
+        playlistDownloads.start(id, fromYouTube)
     }
 }
