@@ -73,7 +73,13 @@ fun AppNavHost(
             )
         }
         composable(Screen.SmartImport.route) { PlaylistImportScreen(viewModel, navigate, back, contentPadding) }
-        composable(Screen.SmartPlaylist.route, arguments = listOf(navArgument("id") { type = NavType.StringType })) {
+        composable(
+            Screen.SmartPlaylist.route,
+            arguments = listOf(
+                navArgument("id") { type = NavType.StringType },
+                navArgument("autoDownload") { type = NavType.BoolType; defaultValue = false }
+            )
+        ) {
             ImportedPlaylistScreen(viewModel, navigate, back, contentPadding)
         }
         composable(Screen.TasteProfile.route) { TasteProfileScreen(viewModel, back, contentPadding) }

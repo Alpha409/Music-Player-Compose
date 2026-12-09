@@ -43,7 +43,6 @@ import com.example.musicplayercompose.domain.model.SortOrder
 import com.example.musicplayercompose.domain.model.ThemeMode
 import com.example.musicplayercompose.feature.main.MainViewModel
 import com.example.musicplayercompose.core.navigation.Screen
-import com.example.musicplayercompose.smart.spotify.SpotifyAuthState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
@@ -58,7 +57,6 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val s by viewModel.settings.collectAsStateWithLifecycle()
-    val spotify by viewModel.spotifyState.collectAsStateWithLifecycle()
     val syncing by mainViewModel.isSyncing.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var dialog by remember { mutableStateOf<Dialog?>(null) }
@@ -114,12 +112,8 @@ fun SettingsScreen(
 
         Section("Smart Music")
         ValueRow(
-            "Spotify playlists",
-            when (spotify) {
-                is SpotifyAuthState.SignedIn -> "Connected" + ((spotify as SpotifyAuthState.SignedIn).displayName?.let { " as $it" } ?: "")
-                SpotifyAuthState.NotConfigured -> "Not available in this build"
-                else -> "Import playlists to personalise recommendations"
-            }
+            "Open music links",
+            "Spotify, YouTube or Deezer links · no account needed"
         ) { navigate(Screen.SmartImport.route) }
         ValueRow("Music taste", "See and correct what the app has learned about you") { navigate(Screen.TasteProfile.route) }
         ValueRow("Downloads & storage", "Storage limit, smart downloads, quality, network and cleanup") { navigate(Screen.SmartSettings.route) }
@@ -129,8 +123,8 @@ fun SettingsScreen(
         ValueRow(
             "Privacy",
             "Your library and listening history stay on this device. Smart Music sends search terms and artist names " +
-                "to Deezer, iTunes, MusicBrainz, Jamendo and the Internet Archive, and reads playlists from Spotify only " +
-                "if you connect it. Spotify sign-in tokens are stored encrypted."
+                "to Deezer, iTunes, MusicBrainz, Jamendo, Wikimedia Commons and the Internet Archive, and reads the playlists you import from " +
+                "Spotify, YouTube or Deezer."
         ) {}
     }
 

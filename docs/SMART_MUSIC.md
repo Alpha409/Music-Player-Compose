@@ -10,21 +10,25 @@ Finding a song and being allowed to download it are different things, so provide
 
 | Provider | Role | Key needed | Downloads |
 | --- | --- | --- | --- |
-| Spotify Web API | Playlist & track metadata (taste source) | Client id (PKCE, no secret) | Never |
+| Spotify embed page | Playlist metadata without an account (first 100 songs) | No | Never |
+| Spotify Web API (optional) | Full playlists with albums/genres when the user connects Spotify | Client id (PKCE, no secret) | Never |
+| YouTube | On-device YouTube Music playlist import, song search and audio | No | Where a compatible stream is available |
+| Deezer playlists | Public Deezer playlists, complete | No | Never |
 | Deezer | Related artists, top tracks, releases, popularity, 30 s previews | No | Never |
 | iTunes Search | Search results, previews | No | Never |
 | MusicBrainz | Artist genre tags when Spotify has none | No | Never |
 | Jamendo | Creative Commons music; per-track `audiodownload_allowed` flag | Client id | Yes, only when allowed |
 | Internet Archive | Creative Commons / public domain audio, with SHA-1 per file | No | Yes, licensed items only |
 
-The app never extracts Spotify or YouTube audio, never bypasses DRM, and only downloads from providers whose
-catalogue is explicitly licensed for download. Most commercial songs are therefore **preview-only**; the UI
+Spotify is a metadata source. YouTube downloads use compatible audio streams resolved directly on the phone. Other download providers filter for file-level permission or licensed catalogue items. Most commercial songs are therefore **preview-only**; the UI
 says so ("Preview only" / "No authorized download") instead of pretending otherwise. Adding a legal source means
 implementing `MusicProvider` and binding it `@IntoSet` in `ProviderModule`.
 
 ## Developer setup
 
-Add to the untracked `local.properties` (or set the matching environment variables on CI):
+Nothing is required: playlist import from Spotify, YouTube Music and Deezer links, discovery, search,
+previews and Internet Archive downloads all work with no account or key. Two optional extras go in the
+untracked `local.properties` (or matching environment variables on CI):
 
 ```properties
 # https://developer.spotify.com/dashboard — create an app, add the redirect URI below
@@ -37,9 +41,14 @@ Spotify app settings: redirect URI `musicplayercompose://spotify-auth`, Web API 
 development mode can only be used by accounts added to the app's user list, and cannot read Spotify-curated
 playlists (e.g. "Today's Top Hits"); the import screen explains the resulting 403 to the user.
 
-Both values are public client identifiers, not secrets. Without them the app still builds and runs: Spotify
-import shows a "not set up in this build" card, Jamendo is listed as "not configured", and discovery, search,
-previews and Internet Archive downloads keep working. Recommendations can also be learned from local listening
+Both values are public client identifiers, not secrets. With a Spotify client id users can optionally connect
+Spotify for complete playlists (Spotify may require the developer account to have Premium for this); without
+it Spotify playlists import through the public embed page. Without a Jamendo id, Jamendo is listed as "not
+configured".
+
+The Spotify embed and YouTube playlist pages are public web pages, not official APIs: they can change without
+notice (import then fails with a clear message), and reading them sits in a grey area of those services' terms.
+Fine for personal use; reconsider before publishing the app. Only metadata is read — never audio. Recommendations can also be learned from local listening
 (plays and favourites) without any Spotify import.
 
 ## Architecture
@@ -49,7 +58,7 @@ MVVM + repository layering with Hilt, Room, WorkManager, Retrofit/OkHttp, DataSt
 
 | SRS module | Code |
 | --- | --- |
-| Spotify Integration | `smart/spotify` — link parser (share text, `spotify:` URIs, short links), PKCE auth, Keystore-encrypted token store, paginated importer |
+| Playlist Integration | `smart/importing` — multi-service link parser, `PlaylistImportRepository`, Spotify-embed / YouTube / Deezer importers; `smart/spotify` — optional PKCE auth, Keystore-encrypted tokens, official API |
 | Music Taste Engine | `smart/taste/TasteEngine` (pure), `TasteRepository` (persists weights, keeps user corrections) |
 | Music Discovery | `smart/discovery/DiscoveryEngine`, `RecommendationScorer` (pure), `ArtistEnricher` (MusicBrainz) |
 | Online Search | `smart/search/OnlineSearchRepository` (merges providers, links previews to downloadable copies) |
@@ -96,11 +105,13 @@ Room schema v2 adds the nine SRS entities (`imported_playlists`, `playlist_track
 - Library search offers "Search online" for the same query.
 - Settings has a Smart Music section (Spotify, taste, downloads & storage) and an updated privacy note.
 - Finished downloads land in MediaStore, so the existing library sync picks them up automatically.
-- The Share Sheet accepts Spotify playlist and song links ("Import to Smart Music").
+- The Share Sheet accepts Spotify, YouTube Music and Deezer playlist links, and Spotify/YouTube song links
+  (opened in Explore).
 
 ## Known limitations
 
-- Spotify development-mode restrictions (see setup). Spotify's recommendation/related-artist endpoints are
+- Spotify public previews include up to 100 tracks. A connected Spotify account can read all pages of playlists its API allows it to access. YouTube imports playlist pages directly on the phone, with the first desktop page available as a fallback.
+- Spotify development-mode restrictions apply only to the optional connected mode. Spotify's recommendation/related-artist endpoints are
   not available to new apps, so similarity comes from Deezer.
 - Deezer's advanced field search and genre charts currently ignore their parameters; the provider uses plain
   queries and the genre shelf is derived from the recommendation pool instead.

@@ -9,10 +9,40 @@ import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
+data class PlaylistTrackKey(val playlistId: String, val matchKey: String)
+
+data class DownloadedPlaylist(val id: String, val name: String, val imageUrl: String?, val songCount: Int)
+
+data class DownloadedPlaylistTrack(
+    @Embedded val download: DownloadedSongEntity,
+    val position: Int,
+    val durationMs: Long?
+)
+
+private const val PLAYLIST_DOWNLOAD_JOIN =
+    " JOIN downloaded_songs d ON d.id = (" +
+        "SELECT id FROM downloaded_songs WHERE matchKey = t.matchKey AND state = 'PRESENT' ORDER BY id DESC LIMIT 1) "
+
 @Dao
 interface PlaylistImportDao {
     @Query("SELECT * FROM imported_playlists ORDER BY importedAt DESC")
     fun observePlaylists(): Flow<List<ImportedPlaylistEntity>>
+
+    @Query("SELECT DISTINCT playlistId, matchKey FROM playlist_tracks")
+    fun observeTrackKeys(): Flow<List<PlaylistTrackKey>>
+
+    @Query(
+        "SELECT p.spotifyId AS id, p.name, p.imageUrl, count(*) AS songCount " +
+            "FROM imported_playlists p JOIN playlist_tracks t ON t.playlistId = p.spotifyId" +
+            PLAYLIST_DOWNLOAD_JOIN + "GROUP BY p.spotifyId ORDER BY p.importedAt DESC"
+    )
+    fun observeDownloadedPlaylists(): Flow<List<DownloadedPlaylist>>
+
+    @Query(
+        "SELECT d.*, t.position, t.durationMs FROM playlist_tracks t" +
+            PLAYLIST_DOWNLOAD_JOIN + "WHERE t.playlistId = :id ORDER BY t.position"
+    )
+    fun observeDownloadedPlaylistTracks(id: String): Flow<List<DownloadedPlaylistTrack>>
 
     @Query("SELECT * FROM imported_playlists WHERE spotifyId = :id")
     fun observePlaylist(id: String): Flow<ImportedPlaylistEntity?>
@@ -47,6 +77,12 @@ interface PlaylistImportDao {
 
     @Query("DELETE FROM playlist_tracks WHERE playlistId = :id")
     suspend fun clearTracks(id: String)
+
+    @Transaction
+    suspend fun savePlaylistWithTracks(playlist: ImportedPlaylistEntity, tracks: List<PlaylistTrackEntity>) {
+        upsertPlaylist(playlist)
+        replaceTracks(playlist.spotifyId, tracks)
+    }
 
     @Transaction
     suspend fun replaceTracks(id: String, tracks: List<PlaylistTrackEntity>) {
@@ -195,7 +231,7 @@ interface DownloadDao {
     @Insert
     suspend fun insertTask(task: DownloadTaskEntity): Long
 
-    @Query("SELECT * FROM download_tasks WHERE status = 'QUEUED' AND id NOT IN (:exclude) ORDER BY priority ASC, createdAt ASC LIMIT :limit")
+    @Query("SELECT * FROM download_tasks WHERE status = 'QUEUED' AND id NOT IN (:exclude) ORDER BY priority, createdAt, id LIMIT :limit")
     suspend fun nextQueued(limit: Int, exclude: List<Long>): List<DownloadTaskEntity>
 
     @Query("SELECT COUNT(*) FROM download_tasks WHERE status = :status")
@@ -276,6 +312,9 @@ interface DownloadDao {
 
     @Query("SELECT * FROM downloaded_songs WHERE id = :id")
     suspend fun getDownloaded(id: Long): DownloadedSongEntity?
+
+    @Query("SELECT * FROM downloaded_songs WHERE state = 'PRESENT' AND id IN (:ids)")
+    suspend fun getPresentDownloads(ids: List<Long>): List<DownloadedSongEntity>
 
     @Query("SELECT * FROM downloaded_songs WHERE state = 'PRESENT' AND sha256 = :sha LIMIT 1")
     suspend fun findPresentBySha(sha: String): DownloadedSongEntity?

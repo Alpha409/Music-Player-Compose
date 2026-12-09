@@ -28,13 +28,35 @@ interface DeezerApi {
 
     @GET("album/{id}/tracks")
     suspend fun albumTracks(@Path("id") id: Long, @Query("limit") limit: Int = 25): DeezerList<DeezerTrack>
+
+    /** Public playlists: metadata plus the first tracks. */
+    @GET("playlist/{id}")
+    suspend fun playlist(@Path("id") id: Long): DeezerPlaylist
+
+    @GET("playlist/{id}/tracks")
+    suspend fun playlistTracks(@Path("id") id: Long, @Query("index") index: Int, @Query("limit") limit: Int = 100): DeezerList<DeezerTrack>
 }
 
 @Serializable
 data class DeezerError(val type: String? = null, val message: String? = null, val code: Int? = null)
 
 @Serializable
-data class DeezerList<T>(val data: List<T> = emptyList(), val total: Int? = null, val error: DeezerError? = null)
+data class DeezerList<T>(val data: List<T> = emptyList(), val total: Int? = null, val next: String? = null, val error: DeezerError? = null)
+
+@Serializable
+data class DeezerCreator(val id: Long? = null, val name: String? = null)
+
+@Serializable
+data class DeezerPlaylist(
+    val id: Long = 0,
+    val title: String = "",
+    val description: String? = null,
+    @SerialName("nb_tracks") val trackCount: Int = 0,
+    @SerialName("picture_medium") val pictureMedium: String? = null,
+    val checksum: String? = null,
+    val creator: DeezerCreator? = null,
+    val error: DeezerError? = null
+)
 
 @Serializable
 data class DeezerArtist(

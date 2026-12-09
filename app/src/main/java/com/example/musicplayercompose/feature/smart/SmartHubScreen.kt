@@ -51,7 +51,7 @@ fun SmartHubScreen(
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         SmartTopBar("Smart Music", onBack = null) {
-            IconButton(onClick = { navigate(Screen.SmartImport.route) }) { Icon(Icons.Rounded.PlaylistAdd, "Import Spotify playlist") }
+            IconButton(onClick = { navigate(Screen.SmartImport.route) }) { Icon(Icons.Rounded.PlaylistAdd, "Import playlist") }
             IconButton(onClick = { navigate(Screen.TasteProfile.route) }) { Icon(Icons.Rounded.Insights, "Your music taste") }
             IconButton(onClick = { navigate(Screen.Settings.route) }) { Icon(Icons.Rounded.Settings, "Settings") }
         }

@@ -219,7 +219,16 @@ class DownloadEngine @Inject constructor(
                 return
             }
 
-            transfer.download(source.url, part, provider.downloadHosts, source.expectedBytes) { p ->
+            // A fresh resolver lookup can select a different stream for the same recording.
+            if (source.preferRangeRequests && source.expectedBytes != null &&
+                task.totalBytes != null && source.expectedBytes != task.totalBytes
+            ) {
+                part.delete()
+            }
+            transfer.download(
+                source.url, part, provider.downloadHosts, source.expectedBytes,
+                preferRangeRequests = source.preferRangeRequests
+            ) { p ->
                 dao.setProgress(taskId, p.downloadedBytes, p.totalBytes, p.bytesPerSecond, System.currentTimeMillis())
             }
 

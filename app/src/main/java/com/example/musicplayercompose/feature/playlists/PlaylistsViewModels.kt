@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.musicplayercompose.domain.model.Playlist
 import com.example.musicplayercompose.domain.model.Song
 import com.example.musicplayercompose.domain.repository.PlaylistRepository
+import com.example.musicplayercompose.feature.smart.playlists.PlaylistDownloads
+import com.example.musicplayercompose.smart.importing.PlaylistImportRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -14,7 +16,17 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltViewModel
-class PlaylistsViewModel @Inject constructor(private val repo: PlaylistRepository) : ViewModel() {
+class PlaylistsViewModel @Inject constructor(
+    private val repo: PlaylistRepository,
+    imports: PlaylistImportRepository,
+    playlistDownloads: PlaylistDownloads
+) : ViewModel() {
+    val downloadedPlaylists = imports.downloadedPlaylists
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val playlistStatuses = playlistDownloads.playlistStatuses
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     val playlists: StateFlow<List<Playlist>> = repo.observePlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 

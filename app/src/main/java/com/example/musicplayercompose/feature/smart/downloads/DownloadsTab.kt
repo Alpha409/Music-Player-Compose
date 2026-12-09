@@ -164,14 +164,14 @@ private fun DownloadedRow(row: DownloadedSongRow, mainViewModel: MainViewModel, 
             if (protected) "Protected" else null
         ).joinToString(" · "),
         artworkUrl = song.artworkUrl,
-        onClick = { mainViewModel.playSongById(song.mediaStoreId) },
+        onClick = { mainViewModel.playDownload(song) },
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (protected) Icon(Icons.Rounded.Shield, contentDescription = "Protected from cleanup", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                 else Icon(Icons.Rounded.DownloadDone, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 OverflowMenu(
                     listOfNotNull(
-                        MenuAction("Play", Icons.Rounded.PlayArrow) { mainViewModel.playSongById(song.mediaStoreId) },
+                        MenuAction("Play", Icons.Rounded.PlayArrow) { mainViewModel.playDownload(song) },
                         if (!song.isManual) {
                             if (song.keep) MenuAction("Allow automatic cleanup", Icons.Rounded.LockOpen) { viewModel.setKeep(row, false) }
                             else MenuAction("Keep (protect from cleanup)", Icons.Rounded.Lock) { viewModel.setKeep(row, true) }

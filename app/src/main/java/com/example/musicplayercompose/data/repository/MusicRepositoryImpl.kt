@@ -11,6 +11,8 @@ import com.example.musicplayercompose.domain.model.SearchResults
 import com.example.musicplayercompose.domain.model.Song
 import com.example.musicplayercompose.domain.model.SortOrder
 import com.example.musicplayercompose.domain.repository.MusicRepository
+import com.example.musicplayercompose.smart.data.DownloadDao
+import com.example.musicplayercompose.smart.download.toPlaybackSong
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -23,7 +25,8 @@ class MusicRepositoryImpl @Inject constructor(
     private val songs: SongDao,
     private val stats: StatsDao,
     private val mediaStore: MediaStoreDataSource,
-    private val legacyFavorites: LegacyFavoritesMigrator
+    private val legacyFavorites: LegacyFavoritesMigrator,
+    private val downloads: DownloadDao
 ) : MusicRepository {
 
     private val syncMutex = Mutex()
@@ -62,7 +65,15 @@ class MusicRepositoryImpl @Inject constructor(
     override suspend fun getSongsByIds(ids: List<Long>): List<Song> {
         if (ids.isEmpty()) return emptyList()
         // SQLite caps bound variables (999 on old Android), so chunk the lookup.
-        val byId = ids.distinct().chunked(500).flatMap { songs.getByIds(it) }.associate { it.song.id to it.toDomain() }
+        val (downloadIds, libraryIds) = ids.distinct().partition { it < 0 }
+        val byId = libraryIds.chunked(500).flatMap { songs.getByIds(it) }
+            .associateTo(HashMap()) { it.song.id to it.toDomain() }
+        for (chunk in downloadIds.chunked(500)) {
+            for (download in downloads.getPresentDownloads(chunk.map { -it })) {
+                val song = download.toPlaybackSong()
+                byId[song.id] = song
+            }
+        }
         return ids.mapNotNull { byId[it] }
     }
 

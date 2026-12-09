@@ -44,8 +44,9 @@ sealed class Screen(val route: String) {
 
     data object SmartImport : Screen("smart/import")
 
-    data object SmartPlaylist : Screen("smart/playlist/{id}") {
-        fun create(spotifyId: String) = "smart/playlist/${encodeRouteArg(spotifyId)}"
+    data object SmartPlaylist : Screen("smart/playlist/{id}?autoDownload={autoDownload}") {
+        fun create(spotifyId: String, autoDownload: Boolean = false) =
+            "smart/playlist/${encodeRouteArg(spotifyId)}?autoDownload=$autoDownload"
     }
 
     data object TasteProfile : Screen("smart/taste")

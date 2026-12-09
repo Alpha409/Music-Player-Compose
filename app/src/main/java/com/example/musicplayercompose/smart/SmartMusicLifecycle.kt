@@ -19,11 +19,12 @@ import com.example.musicplayercompose.smart.di.ApplicationScope
 import com.example.musicplayercompose.smart.download.DownloadEngine
 import com.example.musicplayercompose.smart.download.DownloadNotifier
 import com.example.musicplayercompose.smart.download.DownloadScheduler
-import com.example.musicplayercompose.smart.spotify.ImportResult
+import com.example.musicplayercompose.smart.importing.ImportResult
 import com.example.musicplayercompose.smart.spotify.SpotifyAuthManager
-import com.example.musicplayercompose.smart.spotify.SpotifyLink
-import com.example.musicplayercompose.smart.spotify.SpotifyLinkParser
-import com.example.musicplayercompose.smart.spotify.SpotifyRepository
+import com.example.musicplayercompose.smart.importing.ParsedLink
+import com.example.musicplayercompose.smart.importing.PlaylistLink
+import com.example.musicplayercompose.smart.importing.PlaylistLinkParser
+import com.example.musicplayercompose.smart.importing.PlaylistImportRepository
 import com.example.musicplayercompose.smart.storage.StorageConfigRepository
 import com.example.musicplayercompose.smart.work.SmartWorkScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -62,13 +63,10 @@ class SmartMusicLifecycle @Inject constructor(
     private val configs: StorageConfigRepository,
     private val notifier: DownloadNotifier,
     private val auth: SpotifyAuthManager,
-    private val spotify: SpotifyRepository
+    private val importer: PlaylistImportRepository
 ) {
     private val _events = Channel<SmartEvent>(Channel.BUFFERED)
     val events: Flow<SmartEvent> = _events.receiveAsFlow()
-
-    /** Playlist id waiting for sign-in to finish. */
-    @Volatile private var pendingImport: String? = null
 
     fun start() {
         notifier.ensureChannel()
@@ -110,8 +108,12 @@ class SmartMusicLifecycle @Inject constructor(
         )
         scope.launch {
             // An import interrupted by process death would otherwise spin forever.
-            playlistDao.getPlaylists().filter { it.syncState == SpotifyRepository.STATE_IMPORTING }.forEach {
-                playlistDao.setSyncState(it.spotifyId, SpotifyRepository.STATE_FAILED, "Import was interrupted. Tap refresh to try again.")
+            playlistDao.getPlaylists().filter { it.syncState == PlaylistImportRepository.STATE_IMPORTING }.forEach {
+                playlistDao.setSyncState(it.spotifyId, PlaylistImportRepository.STATE_FAILED, "Import was interrupted. Tap refresh to try again.")
+            }
+            // Playlists saved by older builds while waiting for Spotify sign-in can now import without an account.
+            playlistDao.getPlaylists().filter { it.syncState == PlaylistImportRepository.STATE_NEEDS_SIGN_IN }.forEach {
+                importer.refresh(it.spotifyId)
             }
             configs.changes.collect { (old, new) ->
                 if (old.wifiOnly != new.wifiOnly || old.respectBatterySaver != new.respectBatterySaver || old.maxParallel != new.maxParallel) {
@@ -143,7 +145,7 @@ class SmartMusicLifecycle @Inject constructor(
                     scope.launch { completeSignIn(data) }
                     return true
                 }
-                if (data.host.equals("open.spotify.com", ignoreCase = true)) {
+                if (data.host?.lowercase() in setOf("open.spotify.com", "music.youtube.com", "www.youtube.com", "youtube.com", "www.deezer.com", "deezer.com")) {
                     routeText(data.toString())
                     return true
                 }
@@ -153,27 +155,31 @@ class SmartMusicLifecycle @Inject constructor(
     }
 
     private fun routeText(text: String) {
-        when (SpotifyLinkParser.parse(text)) {
-            is SpotifyLink.Playlist, is SpotifyLink.Short -> scope.launch { import(text) }
-            is SpotifyLink.Track -> _events.trySend(SmartEvent.SearchOnline(text))
-            is SpotifyLink.Album, is SpotifyLink.Artist -> _events.trySend(SmartEvent.Message("Only Spotify playlist and song links are supported"))
-            null -> _events.trySend(SmartEvent.Message("Share a Spotify playlist link to import it"))
+        when (val parsed = PlaylistLinkParser.parse(text)) {
+            is ParsedLink.Playlist -> scope.launch { import(text) }
+            is ParsedLink.Short -> scope.launch {
+                when (val resolved = importer.resolveLink(text)) {
+                    is ParsedLink.SpotifyTrack, is ParsedLink.YouTubeVideo -> _events.send(SmartEvent.SearchOnline(text))
+                    is ParsedLink.Playlist -> import(text, resolved)
+                    is ParsedLink.Unsupported -> _events.send(SmartEvent.Message(resolved.reason))
+                    else -> _events.send(SmartEvent.Message("Couldn’t open that music link"))
+                }
+            }
+            is ParsedLink.SpotifyTrack, is ParsedLink.YouTubeVideo -> _events.trySend(SmartEvent.SearchOnline(text))
+            is ParsedLink.Unsupported -> _events.trySend(SmartEvent.Message(parsed.reason))
+            null -> _events.trySend(SmartEvent.Message("Share a Spotify, YouTube Music or Deezer playlist link to import it"))
         }
     }
 
-    /** Imports a shared playlist; if sign-in is needed, opens the import screen and resumes after the callback. */
-    suspend fun import(text: String): ImportResult {
+    /** Imports a shared public playlist and opens it when ready. */
+    suspend fun import(text: String, parsed: ParsedLink? = PlaylistLinkParser.parse(text)): ImportResult {
         _events.send(SmartEvent.OpenImport(null))
         _events.send(SmartEvent.Message("Importing playlist…"))
-        val result = spotify.importPlaylist(text)
+        val result = importer.importPlaylist(text, parsed)
         when (result) {
             is ImportResult.Success -> {
                 _events.send(SmartEvent.Message("Imported \"${result.name}\" · ${result.trackCount} songs"))
                 _events.send(SmartEvent.OpenPlaylist(result.playlistId))
-            }
-            is ImportResult.NeedsSignIn -> {
-                pendingImport = result.playlistId
-                _events.send(SmartEvent.Message(if (auth.isConfigured) "Connect Spotify to finish importing" else "Spotify isn't set up in this build"))
             }
             is ImportResult.Failure -> _events.send(SmartEvent.Message(result.message))
         }
@@ -187,17 +193,9 @@ class SmartMusicLifecycle @Inject constructor(
             return
         }
         _events.send(SmartEvent.Message("Spotify connected"))
-        val pending = pendingImport ?: playlistDao.getPlaylists().firstOrNull { it.syncState == SpotifyRepository.STATE_NEEDS_SIGN_IN }?.spotifyId
-        pendingImport = null
-        if (pending != null) {
-            when (val r = withContext(Dispatchers.IO) { spotify.refresh(pending) }) {
-                is ImportResult.Success -> {
-                    _events.send(SmartEvent.Message("Imported \"${r.name}\" · ${r.trackCount} songs"))
-                    _events.send(SmartEvent.OpenPlaylist(r.playlistId))
-                }
-                is ImportResult.Failure -> _events.send(SmartEvent.Message(r.message))
-                is ImportResult.NeedsSignIn -> Unit
-            }
+        // Re-import Spotify playlists through the API so they're complete (the embed only gives the first 100 songs).
+        playlistDao.getPlaylists().filter { PlaylistLink.fromStorageId(it.spotifyId) is PlaylistLink.Spotify }.forEach { p ->
+            withContext(Dispatchers.IO) { importer.refresh(p.spotifyId) }
         }
     }
 }

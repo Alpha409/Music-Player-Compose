@@ -8,8 +8,9 @@ import com.example.musicplayercompose.smart.core.TrackMatcher
 import com.example.musicplayercompose.smart.library.LocalLibraryIndex
 import com.example.musicplayercompose.smart.providers.ProviderRegistry
 import com.example.musicplayercompose.smart.spotify.SpotifyLink
-import com.example.musicplayercompose.smart.spotify.SpotifyLinkParser
-import com.example.musicplayercompose.smart.spotify.SpotifyRepository
+import com.example.musicplayercompose.smart.importing.ParsedLink
+import com.example.musicplayercompose.smart.importing.PlaylistLinkParser
+import com.example.musicplayercompose.smart.importing.PlaylistImportRepository
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.supervisorScope
@@ -54,30 +55,38 @@ object SearchInputParser {
 @Singleton
 class OnlineSearchRepository @Inject constructor(
     private val providers: ProviderRegistry,
-    private val spotify: SpotifyRepository,
+    private val importer: PlaylistImportRepository,
     private val library: LocalLibraryIndex
 ) {
     suspend fun search(raw: String, field: SearchField): OnlineSearchResponse {
         var note: String? = null
         var query = SearchInputParser.parse(raw, field)
+        var durationMs: Long? = null
 
-        // A Spotify track link is turned into "artist - title" (metadata only; audio never comes from Spotify).
-        val link = SpotifyLinkParser.parse(raw)?.let { if (it is SpotifyLink.Short) spotify.resolveLink(raw) else it }
-        if (link is SpotifyLink.Track) {
-            val info = spotify.lookupTrack(link)
-                ?: return OnlineSearchResponse(query, emptyList(), emptyList(), "Couldn't read that Spotify link")
+        var linkedVideo: OnlineTrack? = null
+
+        // A pasted YouTube link can identify the exact recording when the resolver is enabled.
+        val link = PlaylistLinkParser.parse(raw)?.let { if (it is ParsedLink.Short) importer.resolveLink(raw) else it }
+        if (link is ParsedLink.SpotifyTrack || link is ParsedLink.YouTubeVideo) {
+            val sourceName = if (link is ParsedLink.SpotifyTrack) "Spotify" else "YouTube"
+            val info = (if (link is ParsedLink.SpotifyTrack) importer.lookupTrack(SpotifyLink.Track(link.id)) else importer.lookupYouTubeVideo((link as ParsedLink.YouTubeVideo).videoId))
+                ?: return OnlineSearchResponse(query, emptyList(), emptyList(), "Couldn't read that $sourceName link")
+            durationMs = info.durationMs
+            if (link is ParsedLink.YouTubeVideo) {
+                linkedVideo = providers.youtubeVideo(link.videoId, info.title, info.artist, durationMs)
+            }
             val artist = info.artist?.let { TextNormalizer.splitArtists(it).firstOrNull() }
             query = if (artist != null) SearchQuery("$artist ${info.title}", SearchField.ANY, artist, info.title)
             else SearchQuery(info.title, SearchField.TITLE)
-            note = "Searching for \"${info.title}\"${artist?.let { " by $it" } ?: ""} from your Spotify link"
-        } else if (link is SpotifyLink.Playlist) {
+            note = "Searching for \"${info.title}\"${artist?.let { " by $it" } ?: ""} from your $sourceName link"
+        } else if (link is ParsedLink.Playlist) {
             return OnlineSearchResponse(query, emptyList(), emptyList(), "That's a playlist link — import it from Discover to get recommendations.")
         }
         if (query.text.isBlank()) return OnlineSearchResponse(query, emptyList(), emptyList())
 
         val failed = mutableListOf<String>()
         val byProvider = supervisorScope {
-            providers.enabled.map { provider ->
+            providers.onlineSearchProviders.map { provider ->
                 provider to async {
                     withTimeoutOrNull(PROVIDER_TIMEOUT_MS) { runCatching { provider.search(query, PER_PROVIDER) }.getOrNull() }
                 }
@@ -87,8 +96,51 @@ class OnlineSearchRepository @Inject constructor(
                 result.orEmpty()
             }
         }
-        val downloadable = byProvider.flatten().filter { it.downloadable }
-        val previews = byProvider.flatten().filterNot { it.downloadable }
+        val tracks = listOfNotNull(linkedVideo) + byProvider.flatten()
+        val downloadable = tracks.filter { it.downloadable }
+        val title = query.title
+        val artist = query.artist
+        val related = if (artist != null && title != null &&
+            downloadable.none { TrackMatcher.isMatch(it, title, artist, durationMs) }
+        ) {
+            val exact = withTimeoutOrNull(PROVIDER_TIMEOUT_MS) {
+                providers.findDownloadable(title, artist, durationMs)
+            }
+            if (exact != null) {
+                return merge(query, listOf(exact) + tracks, failed, note)
+            }
+            val artistQuery = SearchQuery(artist, SearchField.ARTIST)
+            supervisorScope {
+                providers.downloadProviders.map { provider ->
+                    async {
+                        withTimeoutOrNull(PROVIDER_TIMEOUT_MS) {
+                            try {
+                                provider.search(artistQuery, PER_PROVIDER).filter { it.downloadable }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                emptyList()
+                            }
+                        }.orEmpty()
+                    }
+                }.awaitAll().flatten()
+            }
+        } else emptyList()
+        if (related.isNotEmpty()) {
+            val hint = "No matching download found. Other downloadable tracks from the artist search are included."
+            note = listOfNotNull(note, hint).joinToString("\n")
+        }
+        return merge(query, tracks + related, failed, note)
+    }
+
+    private suspend fun merge(
+        query: SearchQuery,
+        tracks: List<OnlineTrack>,
+        failed: List<String>,
+        note: String?
+    ): OnlineSearchResponse {
+        val downloadable = tracks.filter { it.downloadable }
+        val previews = tracks.filterNot { it.downloadable }
         val snapshot = library.snapshot()
 
         // Downloadable results first; then preview-only results, each linked to a downloadable copy when one matches.

@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.example.musicplayercompose.core.designsystem.MusicPlayerTheme
 import com.example.musicplayercompose.feature.main.MainScreen
 import com.example.musicplayercompose.feature.main.MainViewModel
@@ -24,15 +25,18 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var smartMusic: SmartMusicLifecycle
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // Shared Spotify links, the Spotify sign-in callback and download-notification taps.
-        if (savedInstanceState == null) smartMusic.handleIntent(intent)
+        splash.setOnExitAnimationListener { screen ->
+            screen.view.animate().alpha(0f).setDuration(150).withEndAction(screen::remove).start()
+        }
+        if (savedInstanceState == null) handleLaunchIntent(intent)
         setContent {
             val settings by viewModel.settings.collectAsState()
             MusicPlayerTheme(
                 themeMode = settings?.themeMode ?: com.example.musicplayercompose.domain.model.ThemeMode.SYSTEM,
-                dynamicColor = settings?.dynamicColor ?: true
+                dynamicColor = settings?.dynamicColor ?: false
             ) {
                 PermissionGate(onGranted = viewModel::startLibrarySync) {
                     MainScreen(viewModel)
@@ -44,6 +48,18 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        smartMusic.handleIntent(intent)
+        handleLaunchIntent(intent)
+    }
+
+    private fun handleLaunchIntent(intent: Intent) {
+        if (intent.action == ACTION_OPEN_PLAYER) {
+            viewModel.setPlayerExpanded(true)
+        } else {
+            smartMusic.handleIntent(intent)
+        }
+    }
+
+    companion object {
+        const val ACTION_OPEN_PLAYER = "com.example.musicplayercompose.action.OPEN_PLAYER"
     }
 }

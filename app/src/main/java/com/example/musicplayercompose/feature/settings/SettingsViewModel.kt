@@ -7,8 +7,6 @@ import com.example.musicplayercompose.domain.model.SortOrder
 import com.example.musicplayercompose.domain.model.ThemeMode
 import com.example.musicplayercompose.domain.repository.MusicRepository
 import com.example.musicplayercompose.domain.repository.SettingsRepository
-import com.example.musicplayercompose.smart.spotify.SpotifyAuthManager
-import com.example.musicplayercompose.smart.spotify.SpotifyAuthState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,11 +17,9 @@ import javax.inject.Inject
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val repo: SettingsRepository,
-    private val music: MusicRepository,
-    spotifyAuth: SpotifyAuthManager
+    private val music: MusicRepository
 ) : ViewModel() {
 
-    val spotifyState: StateFlow<SpotifyAuthState> = spotifyAuth.state
 
     val settings: StateFlow<AppSettings> = repo.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())

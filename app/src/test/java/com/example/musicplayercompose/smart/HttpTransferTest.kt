@@ -60,6 +60,21 @@ class HttpTransferTest {
         assertArrayEquals(payload, target.readBytes())
     }
 
+    @Test fun `requests a bounded range for a new file when preferred`() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(206)
+                .setHeader("Content-Range", "bytes 0-${payload.size - 1}/${payload.size}")
+                .setBody(body(payload))
+        )
+        val target = tmp.newFile("bounded.part")
+        transfer.download(
+            server.url("/audio.m4a").toString(), target, hosts,
+            expectedBytes = payload.size.toLong(), preferRangeRequests = true
+        )
+        assertEquals("bytes=0-${payload.size - 1}", server.takeRequest().getHeader("Range"))
+        assertArrayEquals(payload, target.readBytes())
+    }
+
     @Test fun `restarts from zero when the server ignores the range`() = runBlocking {
         val target = tmp.newFile("c.part")
         target.writeBytes(ByteArray(10_000) { 7 })

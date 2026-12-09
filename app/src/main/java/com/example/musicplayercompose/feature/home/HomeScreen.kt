@@ -2,7 +2,6 @@ package com.example.musicplayercompose.feature.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,11 +22,11 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -49,7 +49,6 @@ import com.example.musicplayercompose.core.designsystem.carousel
 import com.example.musicplayercompose.core.navigation.Screen
 import com.example.musicplayercompose.feature.main.LocalSongActions
 import com.example.musicplayercompose.feature.main.MainViewModel
-import java.util.Calendar
 
 @Composable
 fun HomeScreen(
@@ -60,8 +59,8 @@ fun HomeScreen(
 ) {
     val ui by viewModel.state.collectAsStateWithLifecycle()
     val playback by mainViewModel.playbackState.collectAsStateWithLifecycle()
-    val currentSong by mainViewModel.currentSong.collectAsStateWithLifecycle()
-    val songCount by mainViewModel.songCount.collectAsStateWithLifecycle()
+    val libraryCount by mainViewModel.songCount.collectAsStateWithLifecycle()
+    val songCount = libraryCount ?: 0
     val syncing by mainViewModel.isSyncing.collectAsStateWithLifecycle()
     val hasSynced by mainViewModel.hasSynced.collectAsStateWithLifecycle()
     val actions = LocalSongActions.current
@@ -83,22 +82,25 @@ fun HomeScreen(
         )
         else -> LazyColumn(contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp)) {
             item(key = "header") {
-                Column(Modifier.statusBarsPadding().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            greeting(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(onClick = { navigate(Screen.Settings.route) }) {
+                Column(Modifier.statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Your music", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.weight(1f))
+                        FilledIconButton(
+                            onClick = { navigate(Screen.Settings.route) },
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            )
+                        ) {
                             Icon(Icons.Rounded.Settings, contentDescription = "Settings")
                         }
                     }
-                    Text("What do you want to hear?", style = MaterialTheme.typography.headlineMedium)
                     Spacer(Modifier.height(16.dp))
-                    Button(onClick = mainViewModel::shuffleAll) {
-                        Icon(Icons.Rounded.Shuffle, null)
-                        Text("Shuffle all", Modifier.padding(start = 8.dp))
-                    }
+                    LibraryFeature(
+                        songCount = songCount,
+                        artworkUri = ui.recentlyAdded.firstOrNull()?.artworkUri ?: playback.artworkUri,
+                        onShuffle = mainViewModel::shuffleAll
+                    )
                 }
             }
 
@@ -151,22 +153,22 @@ private fun ContinueListeningCard(
     onToggle: () -> Unit,
     onOpen: () -> Unit
 ) {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
         Text("Continue listening", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(vertical = 8.dp))
         Row(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(24.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer)
+                .background(MaterialTheme.colorScheme.surfaceContainer)
                 .clickable(onClickLabel = "Open player", onClick = onOpen)
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Artwork(artworkUri, Modifier.size(72.dp), RoundedCornerShape(16.dp))
+            Artwork(artworkUri, Modifier.size(72.dp), RoundedCornerShape(16.dp), placeholderKey = title)
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(artist, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(artist, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             FilledIconButton(onClick = onToggle, modifier = Modifier.size(52.dp)) {
                 Icon(
@@ -178,8 +180,30 @@ private fun ContinueListeningCard(
     }
 }
 
-private fun greeting(): String = when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-    in 5..11 -> "Good morning"
-    in 12..17 -> "Good afternoon"
-    else -> "Good evening"
+@Composable
+private fun LibraryFeature(songCount: Int, artworkUri: String?, onShuffle: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(Brush.horizontalGradient(listOf(colors.primaryContainer, colors.secondaryContainer)))
+            .padding(20.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                if (songCount == 1) "1 song in your library" else "$songCount songs in your library",
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.onPrimaryContainer
+            )
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = onShuffle) {
+                Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Shuffle all")
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Artwork(artworkUri, Modifier.size(96.dp), RoundedCornerShape(20.dp), placeholderKey = "Library")
+    }
 }

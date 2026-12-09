@@ -1,4 +1,7 @@
 <resources>
     <string name="app_name">Music Player Compose</string>
     <string name="share_import_label">Import to Smart Music</string>
+    <string name="playback_notification_channel">Music playback</string>
+    <string name="turn_shuffle_on">Turn shuffle on</string>
+    <string name="turn_shuffle_off">Turn shuffle off</string>
 </resources>

@@ -2,6 +2,7 @@ package com.example.musicplayercompose.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Bundle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -9,9 +10,14 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CommandButton
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.example.musicplayercompose.MainActivity
+import com.example.musicplayercompose.R
 import com.example.musicplayercompose.domain.model.AppSettings
 import com.example.musicplayercompose.domain.model.SavedPlaybackState
 import com.example.musicplayercompose.domain.repository.MusicRepository
@@ -19,6 +25,7 @@ import com.example.musicplayercompose.domain.repository.PlaybackStateRepository
 import com.example.musicplayercompose.domain.repository.SettingsRepository
 import com.example.musicplayercompose.domain.usecase.RecordPlayUseCase
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.SettableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -56,21 +63,30 @@ class MediaPlayerService : MediaSessionService() {
     private var settings = AppSettings()
     private var countedMediaId: String? = null
     private var saveJob: Job? = null
+    private val shuffleCommand = SessionCommand(SHUFFLE_ACTION, Bundle.EMPTY)
 
     override fun onCreate() {
         super.onCreate()
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(this)
+                .setChannelName(R.string.playback_notification_channel)
+                .build()
+                .apply { setSmallIcon(R.drawable.ic_playback_wave) }
+        )
         player = ExoPlayer.Builder(this)
             .setAudioAttributes(musicAttributes(), true)
             .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         player.addListener(playerListener)
 
         val openApp = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java),
+            this, 0, Intent(this, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN_PLAYER),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         session = MediaSession.Builder(this, player)
             .setSessionActivity(openApp)
+            .setMediaButtonPreferences(notificationButtons(player.shuffleModeEnabled))
             .setCallback(sessionCallback)
             .build()
 
@@ -173,7 +189,43 @@ class MediaPlayerService : MediaSessionService() {
 
     // endregion
 
+    private fun notificationButtons(shuffle: Boolean) = listOf(
+        CommandButton.Builder(if (shuffle) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF)
+            .setDisplayName(getString(if (shuffle) R.string.turn_shuffle_off else R.string.turn_shuffle_on))
+            .setSessionCommand(shuffleCommand)
+            .setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW)
+            .build()
+    )
+
     private val sessionCallback = object : MediaSession.Callback {
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo
+        ): MediaSession.ConnectionResult {
+            if (!session.isMediaNotificationController(controller) && !controller.isTrusted) {
+                return super.onConnect(session, controller)
+            }
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(
+                    MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().add(shuffleCommand).build()
+                )
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction != SHUFFLE_ACTION ||
+                (!session.isMediaNotificationController(controller) && !controller.isTrusted)
+            ) return super.onCustomCommand(session, controller, customCommand, args)
+
+            player.shuffleModeEnabled = !player.shuffleModeEnabled
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+
         /** Lets a Bluetooth/headset play button revive the last queue after the process died. */
         override fun onPlaybackResumption(
             mediaSession: MediaSession,
@@ -204,7 +256,10 @@ class MediaPlayerService : MediaSessionService() {
         }
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) = scheduleSave()
-        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = scheduleSave()
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+            session?.setMediaButtonPreferences(notificationButtons(shuffleModeEnabled))
+            scheduleSave()
+        }
         override fun onRepeatModeChanged(repeatMode: Int) = scheduleSave()
 
         override fun onPlayerError(error: PlaybackException) {
@@ -225,10 +280,11 @@ class MediaPlayerService : MediaSessionService() {
         val item = player.currentMediaItem ?: return
         if (item.mediaId == countedMediaId) return
         countedMediaId = item.mediaId
-        item.songId()?.let { id -> ioScope.launch { recordPlay(id) } }
+        item.songId()?.takeIf { it >= 0 }?.let { id -> ioScope.launch { recordPlay(id) } }
     }
 
     private companion object {
+        const val SHUFFLE_ACTION = "com.example.musicplayercompose.action.TOGGLE_SHUFFLE"
         const val SAVE_DEBOUNCE_MS = 400L
         const val PERIODIC_SAVE_MS = 10_000L
     }

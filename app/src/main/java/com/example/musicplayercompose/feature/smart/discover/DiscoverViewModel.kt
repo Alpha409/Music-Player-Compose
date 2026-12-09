@@ -12,7 +12,7 @@ import com.example.musicplayercompose.smart.download.DownloadRepository
 import com.example.musicplayercompose.smart.download.EnqueueResult
 import com.example.musicplayercompose.smart.preview.PreviewPlayer
 import com.example.musicplayercompose.smart.preview.PreviewState
-import com.example.musicplayercompose.smart.spotify.SpotifyRepository
+import com.example.musicplayercompose.smart.importing.PlaylistImportRepository
 import com.example.musicplayercompose.smart.taste.TasteProfile
 import com.example.musicplayercompose.smart.taste.TasteRepository
 import com.example.musicplayercompose.smart.work.DiscoveryFreshness
@@ -50,7 +50,7 @@ class DiscoverViewModel @Inject constructor(
     private val scheduler: SmartWorkScheduler,
     private val freshness: DiscoveryFreshness,
     private val preview: PreviewPlayer,
-    spotify: SpotifyRepository
+    spotify: PlaylistImportRepository
 ) : ViewModel() {
 
     val state: StateFlow<DiscoverUiState> = combine(
