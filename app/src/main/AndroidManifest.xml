@@ -25,29 +25,48 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:icon="@mipmap/ic_launcher_home"
             android:label="@string/app_name"
             android:launchMode="singleTask"
-            android:theme="@style/Theme.MusicPlayerCompose">
+            android:theme="@style/Theme.MusicPlayerCompose.Starting">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Spotify playlist / song links from the Share Sheet -->
+            <!-- Spotify / YouTube Music / Deezer playlist and song links from the Share Sheet -->
             <intent-filter android:label="@string/share_import_label">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
 
-            <!-- "Open with" for Spotify web links. Spotify's domain can't be verified for this app, so this is
-                 deliberately not an App Link; users reach it through the chooser or the Share Sheet. -->
+            <!-- "Open with" for playlist web links. These domains can't be verified for this app, so the filters are
+                 deliberately not App Links; users reach them through the chooser or the Share Sheet. -->
             <intent-filter android:autoVerify="false">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="open.spotify.com" android:pathPrefix="/playlist" />
+                <data android:scheme="https" />
+                <data android:host="open.spotify.com" />
+                <data android:pathPrefix="/playlist" />
+            </intent-filter>
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="music.youtube.com" />
+                <data android:pathPrefix="/playlist" />
+            </intent-filter>
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="www.deezer.com" />
+                <data android:pathPattern="/.*playlist/.*" />
             </intent-filter>
 
             <!-- Spotify sign-in (PKCE) redirect; must match BuildConfig.SPOTIFY_REDIRECT_URI -->
@@ -67,6 +86,14 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <receiver
+            android:name="androidx.media3.session.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
 
         <!-- Downloads run as a WorkManager foreground worker of type dataSync (Android 14+ requires the type). -->
         <service

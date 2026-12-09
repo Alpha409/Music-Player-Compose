@@ -14,6 +14,8 @@ import com.example.musicplayercompose.playback.PlaybackEvents
 import com.example.musicplayercompose.playback.PlaybackManager
 import com.example.musicplayercompose.smart.SmartEvent
 import com.example.musicplayercompose.smart.SmartMusicLifecycle
+import com.example.musicplayercompose.smart.data.DownloadedSongEntity
+import com.example.musicplayercompose.smart.download.toPlaybackSong
 import kotlinx.coroutines.flow.Flow
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.FlowPreview
@@ -146,12 +148,12 @@ class MainViewModel @Inject constructor(
     fun toggleShuffle() = playback.toggleShuffle()
     fun cycleRepeat() = playback.cycleRepeat()
 
-    /** Plays a library song by id; used for Smart Music downloads, which enter the library via MediaStore. */
-    fun playSongById(id: Long?) {
+    /** Audio in Downloads or a custom folder can be playable before Android indexes it. */
+    fun playDownload(download: DownloadedSongEntity) {
         viewModelScope.launch {
-            val song = id?.let { music.getSongsByIds(listOf(it)).firstOrNull() }
-            if (song == null) _messages.emit("This download is still being added to your library. Try again in a moment.")
-            else playback.playSongs(listOf(song), 0)
+            val song = download.mediaStoreId?.let { music.getSongsByIds(listOf(it)).firstOrNull() }
+                ?: download.toPlaybackSong()
+            playback.playSongs(listOf(song))
         }
     }
 

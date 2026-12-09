@@ -19,47 +19,60 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.musicplayercompose.domain.model.ThemeMode
 
-private val Violet = Color(0xFF7C5CFF)
-private val VioletLight = Color(0xFFB6A6FF)
-private val Pink = Color(0xFFFF5C9E)
-
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF5B3FE0),
+    primary = Color(0xFF065F50),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE6DEFF),
-    onPrimaryContainer = Color(0xFF1B0A66),
-    secondary = Color(0xFF625B71),
-    secondaryContainer = Color(0xFFE8DEF8),
-    tertiary = Color(0xFFC2185B),
-    background = Color(0xFFFBF9FF),
-    surface = Color(0xFFFBF9FF),
+    primaryContainer = Color(0xFFB8F2DB),
+    onPrimaryContainer = Color(0xFF00382C),
+    secondary = Color(0xFF46645D),
+    secondaryContainer = Color(0xFFD5EBE3),
+    onSecondaryContainer = Color(0xFF16352D),
+    tertiary = Color(0xFF735193),
+    tertiaryContainer = Color(0xFFF1E0FF),
+    onTertiaryContainer = Color(0xFF43245F),
+    background = Color(0xFFF6FAF8),
+    onBackground = Color(0xFF10201C),
+    surface = Color(0xFFF6FAF8),
+    onSurface = Color(0xFF10201C),
+    onSurfaceVariant = Color(0xFF435952),
+    outline = Color(0xFF718880),
+    outlineVariant = Color(0xFFC3D4CD),
     surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF5F2FC),
-    surfaceContainer = Color(0xFFEFEBF8),
-    surfaceContainerHigh = Color(0xFFE9E5F3),
-    surfaceContainerHighest = Color(0xFFE3DFEE)
+    surfaceContainerLow = Color(0xFFEFF5F1),
+    surfaceContainer = Color(0xFFE8F0EB),
+    surfaceContainerHigh = Color(0xFFE1EBE5),
+    surfaceContainerHighest = Color(0xFFD9E7DF)
 )
 
 private val DarkColors = darkColorScheme(
-    primary = VioletLight,
-    onPrimary = Color(0xFF2B1580),
-    primaryContainer = Color(0xFF4127B8),
-    onPrimaryContainer = Color(0xFFE6DEFF),
-    secondary = Color(0xFFCCC2DC),
-    secondaryContainer = Color(0xFF4A4458),
-    tertiary = Pink,
-    background = Color(0xFF0F0E14),
-    surface = Color(0xFF0F0E14),
-    surfaceContainerLowest = Color(0xFF0A0910),
-    surfaceContainerLow = Color(0xFF16151D),
-    surfaceContainer = Color(0xFF1B1A23),
-    surfaceContainerHigh = Color(0xFF25242E),
-    surfaceContainerHighest = Color(0xFF302F3A)
+    primary = Color(0xFF95E8C8),
+    onPrimary = Color(0xFF00382B),
+    primaryContainer = Color(0xFF174B3E),
+    onPrimaryContainer = Color(0xFFBAF4DF),
+    secondary = Color(0xFFAACBBE),
+    secondaryContainer = Color(0xFF233E35),
+    onSecondaryContainer = Color(0xFFC8E8DB),
+    tertiary = Color(0xFFDAB7FF),
+    tertiaryContainer = Color(0xFF4B3462),
+    onTertiaryContainer = Color(0xFFF0DEFF),
+    background = Color(0xFF0E1716),
+    onBackground = Color(0xFFE8F3EE),
+    surface = Color(0xFF0E1716),
+    onSurface = Color(0xFFE8F3EE),
+    onSurfaceVariant = Color(0xFFABC0B7),
+    outline = Color(0xFF80988E),
+    outlineVariant = Color(0xFF344A41),
+    surfaceContainerLowest = Color(0xFF0A1110),
+    surfaceContainerLow = Color(0xFF14201D),
+    surfaceContainer = Color(0xFF192823),
+    surfaceContainerHigh = Color(0xFF20332C),
+    surfaceContainerHighest = Color(0xFF2A4036)
 )
 
 private val AppTypography = Typography().let { base ->
     base.copy(
-        headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.Bold),
+        headlineLarge = base.headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-1.15).sp),
+        headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.7).sp),
         headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.Bold),
         titleLarge = base.titleLarge.copy(fontWeight = FontWeight.SemiBold),
         titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -78,7 +91,7 @@ private val AppShapes = Shapes(
 @Composable
 fun MusicPlayerTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val dark = when (themeMode) {

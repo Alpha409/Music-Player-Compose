@@ -4,4 +4,9 @@
     <style name="Theme.MusicPlayerCompose" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/window_background</item>
     </style>
+    <style name="Theme.MusicPlayerCompose.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/window_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.MusicPlayerCompose</item>
+    </style>
 </resources>

@@ -80,15 +80,21 @@ class LocalMusicWriter @Inject constructor(@ApplicationContext private val conte
         source: File, prefix: ByteArray?, displayName: String, mimeType: String,
         title: String, artist: String, album: String?, size: Long
     ): SavedFile {
-        val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        // Android's MIME map classifies WebM as video even when the container only has audio.
+        val webm = mimeType == "audio/webm"
+        val collection = if (webm) MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            else MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val directory = if (webm) Environment.DIRECTORY_DOWNLOADS else Environment.DIRECTORY_MUSIC
         val values = ContentValues().apply {
             put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Audio.Media.MIME_TYPE, mimeType)
-            put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/$FOLDER_NAME")
-            put(MediaStore.Audio.Media.TITLE, title)
-            put(MediaStore.Audio.Media.ARTIST, artist)
-            album?.let { put(MediaStore.Audio.Media.ALBUM, it) }
-            put(MediaStore.Audio.Media.IS_MUSIC, 1)
+            put(MediaStore.Audio.Media.RELATIVE_PATH, "$directory/$FOLDER_NAME")
+            if (!webm) {
+                put(MediaStore.Audio.Media.TITLE, title)
+                put(MediaStore.Audio.Media.ARTIST, artist)
+                album?.let { put(MediaStore.Audio.Media.ALBUM, it) }
+                put(MediaStore.Audio.Media.IS_MUSIC, 1)
+            }
             put(MediaStore.Audio.Media.IS_PENDING, 1)
         }
         val uri = resolver.insert(collection, values) ?: throw StorageUnavailableException("Couldn't create the file in your Music folder")
@@ -100,7 +106,7 @@ class LocalMusicWriter @Inject constructor(@ApplicationContext private val conte
             runCatching { resolver.delete(uri, null, null) }
             throw e
         }
-        return SavedFile(uri.toString(), ContentUris.parseId(uri), displayName, size)
+        return SavedFile(uri.toString(), if (webm) null else ContentUris.parseId(uri), displayName, size)
     }
 
     private suspend fun saveLegacy(source: File, prefix: ByteArray?, displayName: String, mimeType: String, size: Long): SavedFile {

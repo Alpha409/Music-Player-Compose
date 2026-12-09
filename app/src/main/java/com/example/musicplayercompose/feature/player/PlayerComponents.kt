@@ -1,5 +1,7 @@
 package com.example.musicplayercompose.feature.player
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,13 +59,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import com.example.musicplayercompose.core.designsystem.Artwork
 import com.example.musicplayercompose.core.utils.formatDuration
@@ -79,20 +81,19 @@ fun MiniPlayer(viewModel: MainViewModel, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(20.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 3.dp,
-        shadowElevation = 4.dp
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
     ) {
         Column {
             Row(
                 modifier = Modifier
                     .clickable(onClickLabel = "Open player") { viewModel.setPlayerExpanded(true) }
-                    .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 6.dp),
+                    .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Artwork(state.artworkUri, Modifier.size(44.dp), RoundedCornerShape(12.dp))
+                Artwork(state.artworkUri, Modifier.size(44.dp), RoundedCornerShape(12.dp), placeholderKey = state.title)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(state.title.orEmpty(), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -104,11 +105,11 @@ fun MiniPlayer(viewModel: MainViewModel, modifier: Modifier = Modifier) {
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(onClick = viewModel::togglePlayPause) {
+                FilledIconButton(onClick = viewModel::togglePlayPause, modifier = Modifier.size(44.dp)) {
                     Icon(
                         if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (state.isPlaying) "Pause" else "Play",
-                        modifier = Modifier.size(30.dp)
+                        modifier = Modifier.size(24.dp)
                     )
                 }
                 IconButton(onClick = viewModel::next) {
@@ -143,11 +144,16 @@ fun FullPlayerSheet(viewModel: MainViewModel) {
     ModalBottomSheet(
         onDismissRequest = { viewModel.setPlayerExpanded(false) },
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         dragHandle = { BottomSheetDefaults.DragHandle() }
     ) {
         Column(
             modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(
+                    MaterialTheme.colorScheme.surfaceContainerLow,
+                    MaterialTheme.colorScheme.surface
+                )))
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 24.dp)
@@ -159,12 +165,11 @@ fun FullPlayerSheet(viewModel: MainViewModel) {
                     Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Close player")
                 }
                 Text(
-                    "NOW PLAYING",
+                    "Now playing",
                     modifier = Modifier.weight(1f),
                     textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    letterSpacing = 1.5.sp
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 IconButton(
                     onClick = { song?.let(actions.openMenu) },
@@ -179,7 +184,8 @@ fun FullPlayerSheet(viewModel: MainViewModel) {
                     .fillMaxWidth()
                     .aspectRatio(1f),
                 RoundedCornerShape(28.dp),
-                contentDescription = "Album art for ${state.title.orEmpty()}"
+                contentDescription = "Album art for ${state.title.orEmpty()}",
+                placeholderKey = state.title
             )
             Spacer(Modifier.height(24.dp))
 
@@ -197,6 +203,7 @@ fun FullPlayerSheet(viewModel: MainViewModel) {
                 val fav = song?.isFavorite == true
                 IconButton(
                     onClick = { state.currentSongId?.let(viewModel::toggleFavorite) },
+                    enabled = state.currentSongId?.let { it >= 0 } == true,
                     modifier = Modifier.semantics { stateDescription = if (fav) "Favorited" else "Not favorited" }
                 ) {
                     Icon(

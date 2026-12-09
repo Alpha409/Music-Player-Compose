@@ -1,5 +1,6 @@
 package com.example.musicplayercompose.core.designsystem
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -35,7 +36,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -63,18 +66,35 @@ fun Artwork(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(12.dp),
     fallbackIcon: ImageVector = Icons.Rounded.MusicNote,
-    contentDescription: String? = null
+    contentDescription: String? = null,
+    placeholderKey: String? = null
 ) {
+    val colors = MaterialTheme.colorScheme
+    val palette = listOf(
+        colors.primaryContainer to colors.onPrimaryContainer,
+        colors.secondaryContainer to colors.onSecondaryContainer,
+        colors.tertiaryContainer to colors.onTertiaryContainer
+    )
+    val tone = placeholderKey?.let { palette[Math.floorMod(it.hashCode(), palette.size)] }
     Box(
         modifier = modifier
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            .background(colors.surfaceContainerHighest),
         contentAlignment = Alignment.Center
     ) {
+        if (tone != null) {
+            Canvas(Modifier.matchParentSize()) {
+                drawRect(Brush.linearGradient(listOf(tone.first, colors.surfaceContainerHigh)))
+                val unit = size.minDimension
+                for (radius in listOf(0.28f, 0.39f, 0.50f)) {
+                    drawCircle(tone.second.copy(alpha = 0.16f), unit * radius, style = Stroke(unit * 0.008f))
+                }
+            }
+        }
         Icon(
-            imageVector = fallbackIcon,
+            imageVector = if (tone == null) fallbackIcon else Icons.Rounded.GraphicEq,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            tint = tone?.second?.copy(alpha = 0.76f) ?: colors.onSurfaceVariant.copy(alpha = 0.5f),
             modifier = Modifier.fillMaxSize(0.45f)
         )
         if (model != null) {
@@ -230,7 +250,7 @@ fun SongCard(song: Song, onClick: () -> Unit, onLongClick: () -> Unit, modifier:
                 onLongClick = onLongClick
             ),
     ) {
-        Artwork(song.artworkUri, Modifier.size(148.dp), RoundedCornerShape(16.dp))
+        Artwork(song.artworkUri, Modifier.size(148.dp), RoundedCornerShape(20.dp), placeholderKey = song.title)
         Spacer(Modifier.height(8.dp))
         Text(song.displayTitle, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(

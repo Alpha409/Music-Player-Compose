@@ -39,6 +39,7 @@ class HttpTransfer(
         allowedHosts: Set<String>,
         expectedBytes: Long? = null,
         progressIntervalMs: Long = 500,
+        preferRangeRequests: Boolean = false,
         onProgress: suspend (TransferProgress) -> Unit = {}
     ): TransferResult = withContext(Dispatchers.IO) {
         if (!urlPolicy(url, allowedHosts)) throw TransferException("Blocked download URL", retryable = false)
@@ -54,7 +55,12 @@ class HttpTransfer(
         }
 
         val request = Request.Builder().url(url).apply {
-            if (existing > 0) header("Range", "bytes=$existing-")
+            if (preferRangeRequests) {
+                val end = expectedBytes?.takeIf { it > 0 }?.minus(1)
+                header("Range", "bytes=$existing-${end ?: ""}")
+            } else if (existing > 0) {
+                header("Range", "bytes=$existing-")
+            }
             header("Accept-Encoding", "identity")
         }.build()
         val call = client.newCall(request)
